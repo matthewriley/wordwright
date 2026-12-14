@@ -8,10 +8,13 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig(async () => ({
   plugins: [react()],
 
-  // Round-trip tests exercise prosemirror-model/markdown-it directly (no
-  // EditorView/DOM), so the default Vitest "node" environment is enough.
+  // The default Vitest "node" environment covers the pure parser/serializer
+  // tests. A test that needs a DOM opts in with a
+  // `// @vitest-environment jsdom` docblock (spec 012) — per-file, not a
+  // filename glob, so what environment a test needs is visible at its top.
   test: {
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.{ts,tsx}"],
+    setupFiles: ["src/test/setup-dom.ts"],
   },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`

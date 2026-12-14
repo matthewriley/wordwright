@@ -1,6 +1,6 @@
 /*
- * Ported from design/Wordwright.dc.html's toolbar row, replacing raw hex
- * with the chrome/accent tokens from tokens.css.
+ * Toolbar row, using the chrome/accent tokens from tokens.css rather than
+ * raw hex.
  */
 
 .toolbar {

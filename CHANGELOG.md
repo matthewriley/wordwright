@@ -5,6 +5,41 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.3]
+
+### Added
+
+- A real test suite: jsdom DOM and React component tests, a
+  per-dependency contract suite under `src/contracts/`, and Rust unit tests
+  for the pending-open queue. `npm test` is still the single JS entry point;
+  the typed Tauri doubles and fixtures live in `src/test/`.
+- `npm run test:watch` and `npm run test:coverage` (coverage is diagnostic,
+  not enforced).
+- `cargo test` now runs the Rust host's unit tests.
+
+### Changed
+
+- The toolchain moves to Node 26 (`.nvmrc`, `engines`, and CI), and the
+  dependency set moves to `vite` 8.3.8, `vitest` 5.1.2, `typescript` 7.0.2,
+  `markdown-it` 15.0.3, `@types/react` 19.3.3, and the Tauri 2.13.1 stack.
+
+### Fixed
+
+- The tab strip's unsaved-changes dot now appears while typing, instead of
+  waiting for the next tab switch.
+- The toolbar's Blockquote button now shows its pressed state when the
+  cursor is inside a blockquote.
+- Switching to light mode in an app running on a dark-mode OS now lightens
+  the native title bar and (on Windows) the menu bar too, instead of leaving
+  them dark.
+
+### Security
+
+- Updated `serde_json` to 1.0.157, closing RUSTSEC-2026-0649 (JSON
+  validation skipped when deserializing a `RawValue` from a map) and
+  RUSTSEC-2026-0650 (stack overflow when parsing a crafted untrusted
+  `Value`).
+
 ## [1.0.2]
 
 ### Added

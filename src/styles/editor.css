@@ -1,8 +1,7 @@
 /*
- * Ported from design/Wordwright.dc.html's #doc block, replacing raw hex
- * with the doc-surface tokens from tokens.css. Extended with h5/h6 (the
- * original design never styled beyond h4) and task-list/table rules
- * adapted to ProseMirror's actual rendered DOM shape.
+ * Document surface, using the doc-surface tokens from tokens.css rather
+ * than raw hex. Includes h5/h6 and task-list/table rules adapted to
+ * ProseMirror's actual rendered DOM shape.
  */
 
 #doc {

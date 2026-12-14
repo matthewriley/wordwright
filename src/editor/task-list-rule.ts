@@ -1,6 +1,6 @@
-import type MarkdownIt from "markdown-it";
-import type StateCore from "markdown-it/lib/rules_core/state_core.mjs";
-import type Token from "markdown-it/lib/token.mjs";
+// markdown-it 15 ships its own types; these are named exports, not deep
+// `lib/...` paths, and `attrGet` now returns `string | number | null`.
+import type { MarkdownIt, StateCore, Token } from "markdown-it";
 
 // markdown-it's own GFM-adjacent task-list plugins (markdown-it-task-lists
 // and its forks) inject a raw `<input type="checkbox">` HTML string into

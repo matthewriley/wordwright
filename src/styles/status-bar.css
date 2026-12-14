@@ -1,7 +1,3 @@
-/*
- * Ported from design/Wordwright.dc.html's status bar row.
- */
-
 .status-bar {
   display: flex;
   align-items: center;

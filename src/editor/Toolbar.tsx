@@ -171,7 +171,7 @@ export function Toolbar() {
       <ToolbarButton
         title={formatShortcutTitle("blockquote", isMacOS)}
         icon={Quote}
-        active={!!state && blockActive(state, schema.nodes.blockquote)}
+        active={!!state && listActive(state, schema.nodes.blockquote)}
         disabled={sourceMode}
         onClick={() => run(toggleWrap(schema.nodes.blockquote))}
       />

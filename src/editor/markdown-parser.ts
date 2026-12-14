@@ -1,12 +1,12 @@
 import { MarkdownParser, type ParseSpec } from "prosemirror-markdown";
-import type Token from "markdown-it/lib/token.mjs";
+import type { Token } from "markdown-it";
 import { schema } from "./schema";
 import { createTokenizer } from "./markdown-it";
 import type { Alignment } from "./schema";
 
 function alignmentFromToken(tok: Token): Alignment {
   const style = tok.attrGet("style");
-  const match = style?.match(/text-align:\s*(left|center|right)/);
+  const match = typeof style === "string" ? style.match(/text-align:\s*(left|center|right)/) : null;
   return (match?.[1] as Alignment) ?? null;
 }
 

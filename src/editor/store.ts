@@ -133,7 +133,7 @@ export class Document {
 // subscribers only while that document is the active tab; a tab switch
 // itself fires all four channels, since state/meta/source/tabs all
 // legitimately change together when the active tab changes identity.
-class TabManager {
+export class TabManager {
   documents: Document[] = [];
   activeId: string | null = null;
   private nextUntitledIndex = 1;
@@ -183,6 +183,10 @@ class TabManager {
   onDocumentNotify(id: string): void {
     if (id !== this.activeId) return;
     this.stateListeners.forEach((listener) => listener());
+    // The tab strip's snapshot includes each tab's dirty flag, so a document
+    // edit has to wake its listeners too — otherwise the dirty dot only
+    // appears on the next tab-level change (open/switch/close).
+    this.tabsListeners.forEach((listener) => listener());
     this.onDocumentNotifyMeta(id);
   }
 

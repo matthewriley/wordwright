@@ -48,7 +48,7 @@ mission statement, written for pull requests.
 
 ## Building from source
 
-Requirements: [Node.js](https://nodejs.org) 20+, a stable
+Requirements: [Node.js](https://nodejs.org) 26+, a stable
 [Rust](https://www.rust-lang.org/tools/install) toolchain, and the
 platform build tools from
 [Tauri's prerequisites guide](https://v2.tauri.app/start/prerequisites/).
@@ -57,7 +57,10 @@ platform build tools from
 npm install
 npm run tauri dev      # run the app, hot-reloading
 npm run tauri build    # produce a native installer/app bundle
-npm test               # Vitest
+npm test               # Vitest: pure, jsdom DOM/component, and contract tests
+npm run test:watch     # Vitest in watch mode
+npm run test:coverage  # Vitest with a v8 coverage report (diagnostic)
+cargo test --manifest-path src-tauri/Cargo.toml   # Rust host unit tests
 ```
 
 On macOS, `tauri build` and the document-icon post-build step

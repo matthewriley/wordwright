@@ -9,6 +9,28 @@ use tauri::RunEvent;
 // waiting for a JS event listener to attach.
 struct PendingOpens(Mutex<Vec<String>>);
 
+impl PendingOpens {
+    fn new() -> Self {
+        PendingOpens(Mutex::new(Vec::new()))
+    }
+
+    // Appends — a second launch's argv must add to what a `RunEvent::Opened`
+    // or the first launch already queued, never replace it. An empty argv
+    // entry is not a file; queueing it would make the frontend try to open "".
+    fn push(&self, path: String) {
+        if path.is_empty() {
+            return;
+        }
+        self.0.lock().unwrap().push(path);
+    }
+
+    // Drains the queue: the frontend calls take_pending_files once on startup
+    // and a second call must not replay the same paths.
+    fn take(&self) -> Vec<String> {
+        std::mem::take(&mut *self.0.lock().unwrap())
+    }
+}
+
 // Fed from three places: a second-instance launch's argv (single_instance
 // plugin), this instance's own launch argv (.setup(), Windows/Linux), and
 // RunEvent::Opened (macOS, both its first launch and any later opens while
@@ -19,7 +41,7 @@ struct PendingOpens(Mutex<Vec<String>>);
 // behavor from the user's perspective.
 fn queue_open<R: Runtime>(app: &AppHandle<R>, path: String) {
     if let Some(state) = app.try_state::<PendingOpens>() {
-        state.0.lock().unwrap().push(path.clone());
+        state.push(path.clone());
     }
     let _ = app.emit("open-file", path);
     if let Some(window) = app.get_webview_window("main") {
@@ -30,7 +52,7 @@ fn queue_open<R: Runtime>(app: &AppHandle<R>, path: String) {
 
 #[tauri::command]
 fn take_pending_files(state: State<PendingOpens>) -> Vec<String> {
-    std::mem::take(&mut *state.0.lock().unwrap())
+    state.take()
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -44,7 +66,7 @@ pub fn run() {
                 queue_open(app, path);
             }
         }))
-        .manage(PendingOpens(Mutex::new(Vec::new())))
+        .manage(PendingOpens::new())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
@@ -117,4 +139,54 @@ pub fn run() {
             }
         }
     });
+}
+
+// Spec 012's Rust layer. `queue_open` itself needs an `AppHandle`, which a
+// unit test can't build without a running app, so the queue is split into
+// `PendingOpens::push`/`take` and those are what these exercise — exactly
+// the behaviour the frontend depends on (drain once, append never replace).
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn take_returns_queued_paths_in_order_and_empties_the_queue() {
+        let queue = PendingOpens::new();
+        queue.push("/tmp/first.md".into());
+        queue.push("/tmp/second.md".into());
+
+        assert_eq!(queue.take(), vec!["/tmp/first.md", "/tmp/second.md"]);
+        assert!(
+            queue.take().is_empty(),
+            "a second drain must not replay the first one"
+        );
+    }
+
+    #[test]
+    fn pushing_appends_rather_than_replacing() {
+        // The single-instance callback pushes each argv entry in turn; a
+        // replace would lose every earlier file.
+        let queue = PendingOpens::new();
+        queue.push("a.md".into());
+        queue.push("b.md".into());
+        queue.push("c.md".into());
+
+        assert_eq!(queue.take(), vec!["a.md", "b.md", "c.md"]);
+    }
+
+    #[test]
+    fn empty_paths_are_ignored() {
+        // An empty argv entry is not a file, and the frontend would otherwise
+        // try to read "".
+        let queue = PendingOpens::new();
+        queue.push(String::new());
+        queue.push("real.md".into());
+
+        assert_eq!(queue.take(), vec!["real.md"]);
+    }
+
+    #[test]
+    fn a_fresh_queue_is_empty() {
+        assert!(PendingOpens::new().take().is_empty());
+    }
 }

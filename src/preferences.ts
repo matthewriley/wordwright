@@ -1,4 +1,7 @@
 import { useSyncExternalStore } from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { Theme } from "@tauri-apps/api/window";
 
 export type ThemeMode = "light" | "dark" | "system";
 export type AccentId = "orange" | "teal" | "graphite" | "blue";
@@ -25,6 +28,18 @@ function load(): Preferences {
   } catch {
     return { ...DEFAULTS };
   }
+}
+
+// data-theme only restyles the webview; the title bar and (on Windows) the
+// menu bar are drawn by the OS, so in an app switched to light while the OS is
+// dark they would stay dark. Tauri's setTheme re-themes both, taking null to
+// follow the OS again. A failed call is not fatal — the content is already
+// correct, and a browser-only preview has no native window at all.
+function applyNativeTheme(theme: Theme | null): void {
+  if (!isTauri()) return;
+  getCurrentWindow()
+    .setTheme(theme)
+    .catch(() => {});
 }
 
 // A singleton controller, not React state lifted in App.tsx — menu.ts
@@ -72,6 +87,7 @@ class PreferencesStore {
     const effectiveTheme = this.prefs.themeMode === "system" ? (this.media.matches ? "dark" : "light") : this.prefs.themeMode;
     document.documentElement.dataset.theme = effectiveTheme;
     document.documentElement.dataset.accent = this.prefs.accent;
+    applyNativeTheme(this.prefs.themeMode === "system" ? null : effectiveTheme);
   }
 
   subscribe = (listener: () => void): (() => void) => {

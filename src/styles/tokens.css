@@ -1,6 +1,5 @@
 /*
  * Wordwright design tokens.
- * Extracted from the Claude Design export (design/Wordwright.dc.html).
  * Nothing outside this file should reference a raw hex value — always
  * `var(--ww-*)` — so a future dark-mode pass can be additive, not a refactor.
  */

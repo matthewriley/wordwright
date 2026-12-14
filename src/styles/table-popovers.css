@@ -1,8 +1,7 @@
 /*
  * Shared "floating chrome" recipe for the grid picker, hover chip, and
- * context menu — ported from design/Wordwright.dc.html's table popovers,
- * using the same border/radius/shadow recipe already established by
- * .link-modal in toolbar.css.
+ * context menu, using the same border/radius/shadow recipe already
+ * established by .link-modal in toolbar.css.
  */
 
 .table-popover {

@@ -1,6 +1,6 @@
 /*
- * Ported from design/Wordwright.dc.html's tab strip, replacing raw hex
- * with tokens from tokens.css. The active-tab inset top border is a new
+ * Tab strip, using the tokens from tokens.css rather than raw hex. The
+ * active-tab inset top border is a new
  * visual pattern not used elsewhere yet (existing toggle buttons swap
  * background/color via [data-on="true"] instead), but reuses the same
  * data-attribute convention.
