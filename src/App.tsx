@@ -5,6 +5,7 @@ import { SourceView } from "./editor/SourceView";
 import { StatusBar } from "./editor/StatusBar";
 import { TabStrip } from "./editor/TabStrip";
 import { Toolbar } from "./editor/Toolbar";
+import { ConflictBanner } from "./editor/ConflictBanner";
 import { LinkModal } from "./editor/LinkModal";
 import { ConfirmDiscardModal, confirmDiscardChanges } from "./editor/ConfirmDiscardModal";
 import { FindBar, closeFindBar } from "./editor/FindBar";
@@ -98,6 +99,7 @@ function App() {
     <div className="app">
       <Toolbar />
       <TabStrip />
+      <ConflictBanner />
       <div className="app-scroll">
         <div className="app-page">
           {tabManager.documents.map((tab) => (

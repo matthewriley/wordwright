@@ -1,7 +1,7 @@
 import type { Attrs, Node as PMNode, NodeType, MarkType } from "prosemirror-model";
 import type { Command, EditorState } from "prosemirror-state";
-import { lift, setBlockType, wrapIn } from "prosemirror-commands";
-import { wrapInList, liftListItem } from "prosemirror-schema-list";
+import { chainCommands, lift, setBlockType, wrapIn } from "prosemirror-commands";
+import { wrapInList, liftListItem, sinkListItem } from "prosemirror-schema-list";
 import { tableNodeTypes, findTable, TableMap } from "prosemirror-tables";
 import { schema, type Alignment } from "./schema";
 
@@ -45,6 +45,27 @@ export function toggleList(listType: NodeType, itemType: NodeType): Command {
     return wrapInList(listType)(state, dispatch, view);
   };
 }
+
+// Spec 014: the outline pair. One definition, three consumers — the
+// Tab/Shift-Tab keymap (plugins.ts), the toolbar's two buttons and the
+// Format menu's two items all run these, so they can't drift apart.
+//
+// The chain is per item type because prosemirror-schema-list's commands
+// match only their own item type: a task item is handled by the task_item
+// command, a plain item by the list_item one, and each returns false on the
+// other kind (so an item is never sunk under an item of a different list
+// type — the schema has no such node). Each command acts on the whole
+// selected block range in a single step, which is what makes a multi-item
+// selection indent as a block.
+export const increaseIndent: Command = chainCommands(
+  sinkListItem(schema.nodes.task_item),
+  sinkListItem(schema.nodes.list_item),
+);
+
+export const decreaseIndent: Command = chainCommands(
+  liftListItem(schema.nodes.task_item),
+  liftListItem(schema.nodes.list_item),
+);
 
 export function toggleWrap(nodeType: NodeType): Command {
   return (state, dispatch, view) => {

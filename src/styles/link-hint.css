@@ -1,0 +1,20 @@
+/*
+ * Hover affordance for links the editor can follow (Ctrl/Cmd+click).
+ * Same floating-chrome recipe as .table-hover-chip, but it never takes
+ * pointer events — the pointer has to stay on the link (and the editor).
+ */
+
+.link-hover-hint {
+  position: fixed;
+  z-index: 56;
+  padding: 2px var(--ww-space-sm2);
+  border: 1px solid var(--ww-color-chrome-border-strong);
+  border-radius: var(--ww-radius-md);
+  background: var(--ww-color-chrome-surface);
+  box-shadow: 0 2px 6px rgba(var(--ww-shadow-rgb), 0.12);
+  font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+  font-size: var(--ww-font-size-xs);
+  color: var(--ww-color-chrome-text);
+  white-space: nowrap;
+  pointer-events: none;
+}

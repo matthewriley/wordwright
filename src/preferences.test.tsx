@@ -32,6 +32,7 @@ beforeEach(async () => {
   // registry entry preferences.ts binds to.
   const core = await import("@tauri-apps/api/core");
   vi.mocked(core.isTauri).mockReturnValue(true);
+  vi.mocked(core.invoke).mockResolvedValue(undefined);
 });
 
 // preferences.ts is a module-level singleton, so each test needs a fresh
@@ -41,8 +42,9 @@ beforeEach(async () => {
 async function loadPreferences() {
   const prefs = await import("./preferences");
   const windowApi = await import("@tauri-apps/api/window");
+  const core = await import("@tauri-apps/api/core");
   const tauriWindow = windowApi.getCurrentWindow() as unknown as { setTheme: ReturnType<typeof vi.fn> };
-  return { ...prefs, tauriWindow };
+  return { ...prefs, tauriWindow, core };
 }
 
 describe("preferences", () => {
@@ -104,23 +106,26 @@ describe("preferences", () => {
 
   it("applies an explicit light theme to the native window chrome", async () => {
     // The OS stays dark; the app is switched to light. The title bar and
-    // Windows menu bar are OS-drawn, so they need their own setTheme.
+    // Windows menu bar are OS-drawn, so they need their own setTheme, and the
+    // menu's dropdowns need the process-wide mode behind set_menu_theme.
     installMatchMedia(true);
     localStorage.setItem("wordwright.preferences", JSON.stringify({ themeMode: "light", accent: "orange" }));
-    const { tauriWindow } = await loadPreferences();
+    const { tauriWindow, core } = await loadPreferences();
     expect(document.documentElement.dataset.theme).toBe("light");
     expect(tauriWindow.setTheme).toHaveBeenCalledWith("light");
+    expect(core.invoke).toHaveBeenCalledWith("set_menu_theme", { theme: "light" });
   });
 
   it("hands the native chrome back to the OS in system mode", async () => {
-    const { tauriWindow } = await loadPreferences();
+    const { tauriWindow, core } = await loadPreferences();
     // null is Tauri's "follow the system theme" value.
     expect(tauriWindow.setTheme).toHaveBeenCalledWith(null);
+    expect(core.invoke).toHaveBeenCalledWith("set_menu_theme", { theme: null });
   });
 
   it("re-syncs the native theme when the user changes the mode", async () => {
     const user = userEvent.setup();
-    const { usePreferences, tauriWindow } = await loadPreferences();
+    const { usePreferences, tauriWindow, core } = await loadPreferences();
 
     function Probe() {
       const prefs = usePreferences();
@@ -135,5 +140,6 @@ describe("preferences", () => {
     await user.click(screen.getByRole("button"));
 
     expect(tauriWindow.setTheme).toHaveBeenLastCalledWith("dark");
+    expect(core.invoke).toHaveBeenLastCalledWith("set_menu_theme", { theme: "dark" });
   });
 });

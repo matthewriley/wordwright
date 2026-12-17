@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { undo } from "prosemirror-history";
-import { TabManager } from "./store";
+import { TextSelection } from "prosemirror-state";
+import { focusActiveEditor, tabManager, TabManager } from "./store";
 import { markdownSerializer } from "./markdown-serializer";
 import { createEditorView, parseMarkdown, MARKDOWN_SAMPLES } from "../test/fixtures";
 
@@ -200,8 +201,7 @@ describe("Document source mode", () => {
   });
 });
 
-describe("Document notifications", () => {
-  it("forwards nothing for a non-active document", () => {
+describe("Document notifications", () => {  it("forwards nothing for a non-active document", () => {
     const manager = newManager();
     const doc = parseMarkdown("");
     const a = manager.createTab(doc, null);
@@ -235,5 +235,142 @@ describe("Document notifications", () => {
     mounted.view.dispatch(mounted.view.state.tr.insertText("x", 1));
     tab.notify();
     expect(manager.getTabsSnapshot()).not.toBe(clean);
+  });
+});
+
+// Spec 015: reloading a tab from its file. The watcher decides when; these
+// tests pin what the document itself does with the new content.
+describe("Document reloadFromDisk", () => {
+  it("replaces the content and resets the baseline in one step", () => {
+    const manager = newManager();
+    const { tab } = tabWithView(manager, "# One\n");
+    expect(tab.isDirty()).toBe(false);
+
+    tab.reloadFromDisk(parseMarkdown("# Two\n"));
+
+    expect(markdownSerializer.serialize(tab.view!.state.doc)).toBe("# Two");
+    expect(tab.isDirty()).toBe(false);
+    expect(tab.conflict).toBe("none");
+  });
+
+  it("keeps the undo history, so one undo restores the pre-reload doc", () => {
+    const manager = newManager();
+    const { tab, mounted } = tabWithView(manager, "# One\n");
+
+    tab.reloadFromDisk(parseMarkdown("# Two\n"));
+    undo(mounted.view.state, mounted.view.dispatch);
+
+    expect(markdownSerializer.serialize(mounted.view.state.doc)).toBe("# One");
+    // Back past the reload point, so the tab is dirty again — the same
+    // undo-past-save semantics the dirty check already has.
+    expect(tab.isDirty()).toBe(true);
+  });
+
+  it("keeps the selection when its offsets still resolve", () => {
+    const manager = newManager();
+    const { tab, mounted } = tabWithView(manager, "# One\n\nsecond paragraph\n");
+    mounted.view.dispatch(mounted.view.state.tr.setSelection(TextSelection.create(mounted.view.state.doc, 10)));
+
+    tab.reloadFromDisk(parseMarkdown("# Uno\n\nsecond paragraph\n"));
+
+    expect(mounted.view.state.selection.from).toBe(10);
+    expect(mounted.view.state.selection.empty).toBe(true);
+  });
+
+  it("clamps the selection into a shorter document", () => {
+    const manager = newManager();
+    const { tab, mounted } = tabWithView(manager, "# One\n\nsecond paragraph\n");
+    mounted.view.dispatch(mounted.view.state.tr.setSelection(TextSelection.create(mounted.view.state.doc, 12)));
+
+    expect(() => tab.reloadFromDisk(parseMarkdown("# A\n"))).not.toThrow();
+    expect(mounted.view.state.selection.from).toBeLessThanOrEqual(mounted.view.state.doc.content.size);
+  });
+
+  it("refreshes both source-mode drafts", () => {
+    const manager = newManager();
+    const { tab } = tabWithView(manager, "# One\n");
+    tab.toggleSourceMode();
+
+    tab.reloadFromDisk(parseMarkdown("# Two\n"));
+
+    expect(tab.getSourceDraft()).toContain("Two");
+    expect(tab.sourceMode).toBe(true);
+    expect(tab.isDirty()).toBe(false);
+  });
+});
+
+describe("Document conflict state", () => {
+  it("records a conflict in the tab snapshot and clears it again", () => {
+    const manager = newManager();
+    const { tab } = tabWithView(manager, "# One\n");
+
+    tab.markConflict("changed", "This file changed on disk.");
+    expect(tab.conflict).toBe("changed");
+    expect(manager.getTabsSnapshot()).toContain("changed");
+
+    tab.clearConflict();
+    expect(tab.conflict).toBe("none");
+    expect(tab.conflictMessage).toBe("");
+  });
+
+  it("reports a conflict for a background tab through the tabs channel only", () => {
+    const manager = newManager();
+    const doc = parseMarkdown("");
+    const background = manager.createTab(doc, null);
+    const active = manager.createTab(doc, null);
+
+    let tabs = 0;
+    let state = 0;
+    let meta = 0;
+    manager.subscribeTabs(() => tabs++);
+    manager.subscribeState(() => state++);
+    manager.subscribeMeta(() => meta++);
+
+    background.notifyTabState();
+    // The whole point of the separate channel: the strip updates, the
+    // document channels keep their active-only rule.
+    expect([tabs, state, meta]).toEqual([1, 0, 0]);
+
+    background.notify();
+    expect([tabs, state, meta]).toEqual([1, 0, 0]);
+
+    active.notifyTabState();
+    expect([tabs, state, meta]).toEqual([2, 0, 1]);
+  });
+});
+
+// Runs against the app singleton, since that is what the tab strip and
+// file-operations.ts call it on.
+describe("focusActiveEditor", () => {  function cleanupSingleton() {
+    tabManager.documents.length = 0;
+    tabManager.activeId = null;
+  }
+
+  it("waits a frame before focusing, so a display:none view has been shown", async () => {
+    const doc = parseMarkdown(MARKDOWN_SAMPLES.basic);
+    const tab = tabManager.createTab(doc, null);
+    const mounted = createEditorView(doc);
+    tab.setView(mounted.view);
+    const elsewhere = document.createElement("button");
+    document.body.appendChild(elsewhere);
+    elsewhere.focus();
+
+    focusActiveEditor();
+    // The tab that was just clicked still holds focus in this same tick —
+    // focusing synchronously would be lost when React re-renders.
+    expect(document.activeElement).toBe(elsewhere);
+
+    await vi.waitFor(() => expect(document.activeElement).toBe(mounted.view.dom));
+    cleanupSingleton();
+  });
+
+  it("does nothing when there is no active document", async () => {
+    cleanupSingleton();
+    const before = document.activeElement;
+
+    focusActiveEditor();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+
+    expect(document.activeElement).toBe(before);
   });
 });

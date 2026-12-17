@@ -1,5 +1,6 @@
 import { platform } from "@tauri-apps/plugin-os";
-import { tabManager } from "./editor/store";
+import { selectAll } from "prosemirror-commands";
+import { run, tabManager } from "./editor/store";
 import { openFindBar } from "./editor/FindBar";
 import { openPreferences } from "./editor/PreferencesModal";
 import { matchFormatShortcut } from "./editor/format-shortcuts";
@@ -18,11 +19,13 @@ import { newTab, openFile, requestCloseTab, saveFile, saveFileAs } from "./file-
 // items keep their accelerator labels for discoverability; this is what
 // actually runs them on Windows.
 //
-// Edit menu's Undo/Redo/Select All need no equivalent here — those are
-// already bound directly in ProseMirror's own keymap plugin (Mod-z/
-// Shift-Mod-z in buildKeymap(), Mod-a via prosemirror-commands' baseKeymap),
-// a DOM-level handler on the contentEditable region that's independent of
-// native menu accelerators and already works correctly on Windows. Bold,
+// Edit menu's Undo/Redo need no equivalent here — those are already bound
+// directly in ProseMirror's own keymap plugin (Mod-z/Shift-Mod-z in
+// buildKeymap()), a DOM-level handler on the contentEditable region that's
+// independent of native menu accelerators and already works correctly on
+// Windows. Select All is bound there too (Mod-a via baseKeymap), but only
+// works while the editor has focus, so it does need a fallback — see
+// selectAllInDocument() below. Bold,
 // italic and the link modal are in the same position (spec 008's `routed:
 // "editor"` entries) — ProseMirror's keymap has Mod-b/Mod-i, and Editor.tsx
 // intercepts Mod-k itself, so binding them here as well would run each
@@ -50,7 +53,9 @@ export function installKeyboardShortcuts(): () => void {
       return;
     }
 
-    if (key === "n" && !event.shiftKey) {
+    if (key === "a" && !event.shiftKey) {
+      selectAllInDocument(event);
+    } else if (key === "n" && !event.shiftKey) {
       event.preventDefault();
       newTab();
     } else if (key === "o") {
@@ -94,6 +99,42 @@ export function installKeyboardShortcuts(): () => void {
 //     button there, because the ProseMirror document behind the textarea is
 //     replaced wholesale from the textarea on the way back out, so a
 //     formatting transaction issued now would be silently discarded.
+// Select All has the same blind spot as the File shortcuts above, with a
+// worse symptom. ProseMirror's Mod-a (from baseKeymap) only fires while the
+// contenteditable region itself has focus — but clicking a tab moves DOM
+// focus to the tab's <button>, and WebView2 (Chromium) focuses buttons on
+// click. With no ProseMirror handler in the way, the webview's own
+// select-all runs and paints the entire window: toolbar labels, tab titles
+// and status bar included. Route it to the active document instead, which
+// is exactly what the Edit menu's Select All item does.
+//
+// macOS needs none of this: Cmd+A is a native menu key equivalent, so it
+// reaches the menu item's action whatever holds focus (and WKWebView never
+// focused the tab button in the first place).
+function selectAllInDocument(event: KeyboardEvent): void {
+  // Alt is excluded for the same reason as the format shortcuts: on
+  // Windows Ctrl+Alt is AltGr and may be typing a real character.
+  if (event.altKey) return;
+  // A text input (find bar, dialog field) or the source-mode textarea has a
+  // legitimate selection of its own; the webview default is correct there.
+  const target = document.activeElement;
+  if (target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable='true']")) return;
+  // A modal owns the interaction — don't reach past it into the document.
+  if (document.querySelector("dialog[open]")) return;
+
+  const activeDocument = tabManager.activeDocument();
+  if (!activeDocument) return;
+  event.preventDefault();
+
+  if (activeDocument.sourceMode) {
+    const textarea = document.querySelector<HTMLTextAreaElement>(".source-view");
+    textarea?.focus();
+    textarea?.select();
+    return;
+  }
+  run(selectAll);
+}
+
 function canFormat(): boolean {
   const activeDocument = tabManager.activeDocument();
   if (!activeDocument || activeDocument.sourceMode) return false;

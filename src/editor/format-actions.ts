@@ -2,7 +2,7 @@ import type { Command } from "prosemirror-state";
 import { toggleMark } from "prosemirror-commands";
 import { schema } from "./schema";
 import { run, tabManager } from "./store";
-import { toggleBlockType, toggleList, toggleWrap } from "./commands";
+import { decreaseIndent, increaseIndent, toggleBlockType, toggleList, toggleWrap } from "./commands";
 import { openLinkModal } from "./LinkModal";
 import type { FormatActionId } from "./format-shortcuts";
 
@@ -30,6 +30,8 @@ const COMMANDS: Record<FormatActionId, Command | null> = {
   "bullet-list": toggleList(schema.nodes.bullet_list, schema.nodes.list_item),
   "ordered-list": toggleList(schema.nodes.ordered_list, schema.nodes.list_item),
   "task-list": toggleList(schema.nodes.task_list, schema.nodes.task_item),
+  "increase-indent": increaseIndent,
+  "decrease-indent": decreaseIndent,
   blockquote: toggleWrap(schema.nodes.blockquote),
   "code-block": toggleBlockType(schema.nodes.code_block),
   link: null,

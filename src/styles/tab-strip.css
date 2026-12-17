@@ -44,6 +44,24 @@
   color: var(--ww-color-accent);
 }
 
+/* Spec 015: the out-of-step-with-disk marker. Fixed danger colour, not the
+   accent, for the same reason as the banner — it must not change meaning
+   with the user's swatch. */
+.tab-conflict-dot {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 1px 3px;
+  border-radius: var(--ww-radius-sm);
+  color: var(--ww-color-danger-text);
+  background: var(--ww-color-chrome-surface-raised);
+}
+
+.tab[data-conflict="removed"] .tab-name,
+.tab[data-conflict="error"] .tab-name {
+  color: var(--ww-color-danger-text);
+}
+
 .tab-close {
   display: flex;
   align-items: center;

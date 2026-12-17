@@ -31,17 +31,20 @@ const CODE_FOR_ACCELERATOR_KEY: Record<string, string> = {
 
 describe("format shortcut table", () => {
   it("has one entry per formatting action", () => {
-    expect(FORMAT_SHORTCUTS).toHaveLength(13);
-    expect(new Set(FORMAT_SHORTCUTS.map((shortcut) => shortcut.id)).size).toBe(13);
+    expect(FORMAT_SHORTCUTS).toHaveLength(15);
+    expect(new Set(FORMAT_SHORTCUTS.map((shortcut) => shortcut.id)).size).toBe(15);
   });
 
-  it("binds a unique chord to every action", () => {
-    const chords = FORMAT_SHORTCUTS.map((shortcut) => `${shortcut.code}${shortcut.shift ? "+shift" : ""}`);
+  it("gives every chorded action a unique chord", () => {
+    const chorded = FORMAT_SHORTCUTS.filter((shortcut) => shortcut.accelerator);
+    expect(chorded).toHaveLength(13);
+    const chords = chorded.map((shortcut) => `${shortcut.code}${shortcut.shift ? "+shift" : ""}`);
     expect(new Set(chords).size).toBe(chords.length);
   });
 
   it("keeps the menu accelerator and the DOM code in agreement", () => {
     for (const shortcut of FORMAT_SHORTCUTS) {
+      if (!shortcut.accelerator) continue;
       const [modifier, ...rest] = shortcut.accelerator.split("+");
       expect(modifier).toBe("CmdOrCtrl");
 
@@ -53,11 +56,29 @@ describe("format shortcut table", () => {
     }
   });
 
+  // Spec 014: the indent pair is keyless on purpose. Tab must not become a
+  // native menu accelerator — muda registers those app-wide, so a bare Tab
+  // would be grabbed everywhere, focus traversal included — and Shift-Tab
+  // is not a chord either. The invariant is that an entry has both
+  // representations or neither, never one of the two.
+  it("has no keyless entry with half a chord, and no Tab accelerator", () => {
+    for (const shortcut of FORMAT_SHORTCUTS) {
+      expect(!!shortcut.accelerator, shortcut.id).toBe(!!shortcut.code);
+      if (!shortcut.accelerator) {
+        expect(shortcut.chordLabel, shortcut.id).toBeTruthy();
+        expect(shortcut.routed, shortcut.id).toBe("editor");
+      }
+      expect(shortcut.accelerator ?? "", shortcut.id).not.toMatch(/(^|\+)Tab$/);
+    }
+    const keyless = FORMAT_SHORTCUTS.filter((shortcut) => !shortcut.accelerator).map((shortcut) => shortcut.id);
+    expect(keyless).toEqual(["increase-indent", "decrease-indent"]);
+  });
+
   it("leaves the editor-owned chords to ProseMirror and Editor.tsx", () => {
     // Binding any of these in the Windows fallback would run the command
     // twice per keystroke: the editor already handles them there.
     const editorOwned = FORMAT_SHORTCUTS.filter((shortcut) => shortcut.routed === "editor").map((shortcut) => shortcut.id);
-    expect(editorOwned).toEqual(["bold", "italic", "link"]);
+    expect(editorOwned).toEqual(["bold", "italic", "increase-indent", "decrease-indent", "link"]);
     expect(WINDOWS_FALLBACK_SHORTCUTS).toHaveLength(10);
     expect(WINDOWS_FALLBACK_SHORTCUTS.some((shortcut) => editorOwned.includes(shortcut.id))).toBe(false);
   });
@@ -68,12 +89,12 @@ describe("matchFormatShortcut", () => {
     const shortcut = FORMAT_SHORTCUTS.find((candidate) => candidate.id === id)!;
     // Default to the action's own modifiers; `event` overrides them, so a
     // test can ask "what does Shift+E match?" by changing only shiftKey.
-    return matchFormatShortcut({ code: shortcut.code, ctrlKey: true, shiftKey: !!shortcut.shift, ...event });
+    return matchFormatShortcut({ code: shortcut.code!, ctrlKey: true, shiftKey: !!shortcut.shift, ...event });
   }
 
   it("matches every fallback action with its own chord", () => {
     for (const shortcut of WINDOWS_FALLBACK_SHORTCUTS) {
-      const result = matchFormatShortcut({ code: shortcut.code, ctrlKey: true, shiftKey: !!shortcut.shift });
+      const result = matchFormatShortcut({ code: shortcut.code!, ctrlKey: true, shiftKey: !!shortcut.shift });
       expect(result).toBe(shortcut.id);
     }
   });
@@ -127,5 +148,8 @@ describe("acceleratorLabel", () => {
   it("labels each action for the toolbar tooltip", () => {
     expect(formatShortcutTitle("bold", true)).toBe("Bold (⌘B)");
     expect(formatShortcutTitle("code-block", false)).toBe("Code Block (Ctrl+Shift+E)");
+    // Keyless entries print their literal chord on both platforms.
+    expect(formatShortcutTitle("increase-indent", true)).toBe("Increase Indent (Tab)");
+    expect(formatShortcutTitle("decrease-indent", false)).toBe("Decrease Indent (Shift+Tab)");
   });
 });

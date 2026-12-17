@@ -10,6 +10,8 @@ import {
   Link,
   List,
   ListChecks,
+  ListIndentDecrease,
+  ListIndentIncrease,
   ListOrdered,
   Minus,
   Quote,
@@ -25,7 +27,18 @@ import { undo, redo } from "prosemirror-history";
 import { platform } from "@tauri-apps/plugin-os";
 import { schema } from "./schema";
 import { run, tabManager, useEditorState, useSourceMode } from "./store";
-import { blockActive, insertHorizontalRule, insertImagePlaceholder, listActive, markActive, toggleBlockType, toggleList, toggleWrap } from "./commands";
+import {
+  blockActive,
+  decreaseIndent,
+  increaseIndent,
+  insertHorizontalRule,
+  insertImagePlaceholder,
+  listActive,
+  markActive,
+  toggleBlockType,
+  toggleList,
+  toggleWrap,
+} from "./commands";
 import { formatShortcutTitle } from "./format-shortcuts";
 import { openLinkModal } from "./LinkModal";
 import { TableGridPicker } from "./TableGridPicker";
@@ -164,6 +177,21 @@ export function Toolbar() {
         active={!!state && listActive(state, schema.nodes.task_list)}
         disabled={sourceMode}
         onClick={() => run(toggleList(schema.nodes.task_list, schema.nodes.task_item))}
+      />
+      {/* Spec 014: the outline pair, immediately after the list toggles.
+          Always enabled (source mode aside) — like the toggles, they simply
+          no-op where indenting is unavailable (first item, outside a list). */}
+      <ToolbarButton
+        title={formatShortcutTitle("increase-indent", isMacOS)}
+        icon={ListIndentIncrease}
+        disabled={sourceMode}
+        onClick={() => run(increaseIndent)}
+      />
+      <ToolbarButton
+        title={formatShortcutTitle("decrease-indent", isMacOS)}
+        icon={ListIndentDecrease}
+        disabled={sourceMode}
+        onClick={() => run(decreaseIndent)}
       />
 
       <Divider />

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { isTauri } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Theme } from "@tauri-apps/api/window";
 
@@ -33,13 +33,17 @@ function load(): Preferences {
 // data-theme only restyles the webview; the title bar and (on Windows) the
 // menu bar are drawn by the OS, so in an app switched to light while the OS is
 // dark they would stay dark. Tauri's setTheme re-themes both, taking null to
-// follow the OS again. A failed call is not fatal — the content is already
-// correct, and a browser-only preview has no native window at all.
+// follow the OS again. On Windows the dropdowns opened from that menu bar are
+// drawn by a separate, process-wide theme that setTheme does not reach, so the
+// Rust side gets the same value — see set_menu_theme in src-tauri/src/lib.rs.
+// A failed call is not fatal — the content is already correct, and a
+// browser-only preview has no native window at all.
 function applyNativeTheme(theme: Theme | null): void {
   if (!isTauri()) return;
   getCurrentWindow()
     .setTheme(theme)
     .catch(() => {});
+  invoke("set_menu_theme", { theme }).catch(() => {});
 }
 
 // A singleton controller, not React state lifted in App.tsx — menu.ts

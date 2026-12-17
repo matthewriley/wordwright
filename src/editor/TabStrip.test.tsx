@@ -61,6 +61,21 @@ describe("TabStrip", () => {
     expect(tabManager.activeId).toBe(first.id);
   });
 
+  // Clicking a tab leaves DOM focus on its <button>, so the document then
+  // receives no keystrokes at all (typing and Ctrl+A both go nowhere).
+  it("moves focus into the editor of the tab that was clicked", async () => {
+    const user = userEvent.setup();
+    const first = tabManager.createTab(parseMarkdown("one\n"), "/tmp/one.md");
+    tabManager.createTab(parseMarkdown("two\n"), "/tmp/two.md");
+    const firstMounted = createEditorView(first.initialDoc);
+    first.setView(firstMounted.view);
+    const { container } = render(<TabStrip />);
+
+    await user.click(container.querySelectorAll(".tab")[0]);
+
+    await vi.waitFor(() => expect(document.activeElement).toBe(firstMounted.view.dom));
+  });
+
   it("routes the close affordance through the close flow", async () => {
     const user = userEvent.setup();
     const first = tabManager.createTab(parseMarkdown(""), "/tmp/one.md");

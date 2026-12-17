@@ -1,6 +1,6 @@
 [package]
 name = "wordwright"
-version = "1.0.3"
+version = "1.0.4"
 description = "A lightweight markdown editor for macOS and Windows"
 authors = ["Matt Riley"]
 edition = "2021"
@@ -25,7 +25,11 @@ tauri = { version = "2", features = [] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
-tauri-plugin-fs = "2"
+# "watch" enables the notify-backed watch/unwatch commands (spec 015's
+# live reload). It is not a default feature, so the JS watchImmediate()
+# binding fails with "command not found" without it. Still no new crate in
+# the dependency list — notify comes in through the plugin.
+tauri-plugin-fs = { version = "2", features = ["watch"] }
 tauri-plugin-os = "2"
 # native-tls, not the default rustls: rustls pulls in ring, whose build
 # requires clang on aarch64-pc-windows-msvc — absent on the test VM (and
@@ -49,5 +53,7 @@ serde_json = "1"
 # (E0599 on the Interface cast). Pin in lockstep with Cargo.lock's wry
 # entries when bumping tauri.
 webview2-com = "0.39"
-windows = "0.62"
+# Win32_Foundation/Win32_System_LibraryLoader carry the module-loading calls
+# the menu-theme fix resolves uxtheme's ordinal exports with.
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_LibraryLoader"] }
 

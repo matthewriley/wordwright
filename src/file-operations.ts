@@ -1,10 +1,11 @@
-import { open, save, message } from "@tauri-apps/plugin-dialog";
+import { open, save, ask, message } from "@tauri-apps/plugin-dialog";
 import { readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { schema } from "./editor/schema";
 import { markdownParser } from "./editor/markdown-parser";
 import { markdownSerializer } from "./editor/markdown-serializer";
-import { tabManager, type Document } from "./editor/store";
+import { focusActiveEditor, tabManager, type Document } from "./editor/store";
+import { armWatcher, disarmWatcher, noteSelfWrite, reloadFromDisk, retargetWatcher } from "./editor/watch";
 import { confirmDiscardChanges } from "./editor/ConfirmDiscardModal";
 
 const MARKDOWN_FILTERS = [{ name: "Markdown", extensions: ["md", "markdown"] }];
@@ -42,8 +43,15 @@ export async function saveFileAs(doc: Document): Promise<boolean> {
     });
     if (!path) return false;
     const finalPath = ensureMarkdownExtension(path);
-    await writeTextFile(finalPath, markdownSerializer.serialize(view.state.doc));
+    // Serialized once and handed to both the write and the self-write note:
+    // the watcher compares content, so the string recorded here has to be
+    // the string that reached the disk, not a re-serialization.
+    const text = markdownSerializer.serialize(view.state.doc);
+    await writeTextFile(finalPath, text);
+    noteSelfWrite(finalPath, text);
     doc.markSaved(finalPath, view.state.doc);
+    // Spec 015 rule 12: the tab now follows the new path, not the old one.
+    retargetWatcher(doc, finalPath, text);
     return true;
   } catch (error) {
     await reportError("Save", error);
@@ -59,7 +67,11 @@ export async function saveFile(doc: Document): Promise<boolean> {
   if (!doc.filePath) return saveFileAs(doc);
   doc.flushSourceDraft();
   try {
-    await writeTextFile(doc.filePath, markdownSerializer.serialize(view.state.doc));
+    const text = markdownSerializer.serialize(view.state.doc);
+    await writeTextFile(doc.filePath, text);
+    // Recorded before markSaved so the watcher event this write provokes is
+    // already recognized as ours (spec 015 rule 4).
+    noteSelfWrite(doc.filePath, text);
     doc.markSaved(doc.filePath, view.state.doc);
     return true;
   } catch (error) {
@@ -81,7 +93,12 @@ export async function openFileByPath(path: string): Promise<void> {
     if (!doc) return;
 
     const tab = tabManager.createTab(doc, path);
-    tab.view?.focus();
+    // Spec 015: armed with the content we just read, so the first event is
+    // compared against what the tab is actually showing.
+    armWatcher(tab, path, content);
+    // Deferred: the new tab has no EditorView yet (Editor.tsx mounts one on
+    // render), so a synchronous tab.view?.focus() here was a no-op.
+    focusActiveEditor();
   } catch (error) {
     await reportError("Open", error);
   }
@@ -100,6 +117,24 @@ export async function openFile(): Promise<void> {
 // What File > New and the tab strip's "+" button both call.
 export function newTab(): void {
   tabManager.createTab(schema.topNodeType.createAndFill()!, null);
+  focusActiveEditor();
+}
+
+// Spec 015 rule 13: File > Reload from Disk. Menu-only and no accelerator on
+// purpose — Cmd+R belongs to the webview, and the Windows fallback listener
+// would need a new case just to match macOS. Confirms only when there is
+// unsaved work to discard; a clean tab reloads straight away.
+export async function reloadActiveFromDisk(): Promise<void> {
+  const doc = tabManager.activeDocument();
+  if (!doc || !doc.filePath) return;
+  if (doc.isDirty()) {
+    const confirmed = await ask("Discard your unsaved changes and reload this file from disk?", {
+      title: "Wordwright",
+      kind: "warning",
+    });
+    if (!confirmed) return;
+  }
+  await reloadFromDisk(doc);
 }
 
 // Switches to the tab first (so any confirm prompt is visually clear about
@@ -121,8 +156,13 @@ export async function requestCloseTab(id: string): Promise<boolean> {
   }
 
   tabManager.closeTab(id);
+  disarmWatcher(id);
   if (tabManager.documents.length === 0) {
     await getCurrentWindow().close();
+  } else {
+    // The close button that was clicked is gone from the DOM now, leaving
+    // focus on <body>; hand it to whichever tab is active as a result.
+    focusActiveEditor();
   }
   return true;
 }

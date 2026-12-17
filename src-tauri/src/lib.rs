@@ -55,6 +55,78 @@ fn take_pending_files(state: State<PendingOpens>) -> Vec<String> {
     state.take()
 }
 
+// uxtheme's PreferredAppMode values: Default, AllowDark, ForceDark, ForceLight.
+// Only an explicit light/dark request is forced; system mode (None) and any
+// unknown value follow the OS, which is what Tauri's own startup call does.
+fn menu_app_mode(theme: Option<&str>) -> i32 {
+    match theme {
+        Some("light") => 3,
+        Some("dark") => 2,
+        _ => 1,
+    }
+}
+
+// Windows draws a dropdown opened from the menu bar with its own theme engine,
+// which follows a process-wide "preferred app mode" rather than the window
+// theme setTheme() applies: that reaches the title bar (a DWM attribute) and
+// the menu bar (muda repaints it), but not the popups. Tauri only ever sets the
+// mode to "follow the OS" at startup, so an app switched to light on a
+// dark-mode OS still opened dark menus.
+#[cfg(windows)]
+fn set_windows_menu_theme(mode: i32) {
+    use std::sync::OnceLock;
+    use windows::core::{w, PCSTR};
+    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+
+    type SetPreferredAppMode = unsafe extern "system" fn(i32) -> i32;
+    type FlushMenuThemes = unsafe extern "system" fn();
+
+    // Both are ordinal-only exports (135 and 136), absent before Windows 10
+    // 1903; a build without them is simply left alone.
+    static UXTHEME: OnceLock<Option<(SetPreferredAppMode, FlushMenuThemes)>> = OnceLock::new();
+    let Some((set_preferred_app_mode, flush_menu_themes)) = *UXTHEME.get_or_init(|| unsafe {
+        let module = LoadLibraryW(w!("uxtheme.dll")).ok()?;
+        let set_preferred_app_mode = GetProcAddress(module, PCSTR::from_raw(135 as *const u8))?;
+        let flush_menu_themes = GetProcAddress(module, PCSTR::from_raw(136 as *const u8))?;
+        Some((
+            std::mem::transmute::<_, SetPreferredAppMode>(set_preferred_app_mode),
+            std::mem::transmute::<_, FlushMenuThemes>(flush_menu_themes),
+        ))
+    }) else {
+        return;
+    };
+
+    unsafe {
+        set_preferred_app_mode(mode);
+        // uxtheme caches the menu theme; without this the next popup can still
+        // be created with the previous mode.
+        flush_menu_themes();
+    }
+}
+
+// Called from preferences.ts alongside window.setTheme(). The mode is applied
+// to the process rather than the window because that is the scope Windows uses
+// for popup menus, and it takes effect on the next menu the user opens.
+#[tauri::command]
+fn set_menu_theme(theme: Option<String>) {
+    let mode = menu_app_mode(theme.as_deref());
+    #[cfg(windows)]
+    set_windows_menu_theme(mode);
+    #[cfg(not(windows))]
+    let _ = mode;
+}
+
+// Spec 016: PDF export is the platform's own print panel, opened on the
+// webview that already rendered the document — no PDF crate, no second
+// renderer. macOS runs WKWebView's printOperation, Windows evaluates
+// window.print(); both are Tauri's `WebviewWindow::print`, which is
+// `#[cfg(desktop)]` and therefore always present here. The frontend swaps in
+// a print-only DOM surface and calls this while it is mounted.
+#[tauri::command]
+fn print_webview(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.print().map_err(|error| error.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -75,7 +147,7 @@ pub fn run() {
         // process is only registered for relaunch() after an install.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        .invoke_handler(tauri::generate_handler![take_pending_files])
+        .invoke_handler(tauri::generate_handler![take_pending_files, set_menu_theme, print_webview])
         .setup(|app| {
             // This instance's own launch args — covers Windows/Linux
             // opening a file for the first time (macOS delivers that via
@@ -188,5 +260,22 @@ mod tests {
     #[test]
     fn a_fresh_queue_is_empty() {
         assert!(PendingOpens::new().take().is_empty());
+    }
+
+    #[test]
+    fn menu_app_mode_forces_the_requested_theme() {
+        // 2/3 are uxtheme's ForceDark/ForceLight: an explicit choice must win
+        // over the OS theme, which is the bug this fixes.
+        assert_eq!(menu_app_mode(Some("dark")), 2);
+        assert_eq!(menu_app_mode(Some("light")), 3);
+    }
+
+    #[test]
+    fn menu_app_mode_follows_the_os_without_an_explicit_theme() {
+        // 1 is AllowDark: system mode, and any value the frontend should not
+        // send, fall back to following the OS rather than forcing a theme.
+        assert_eq!(menu_app_mode(None), 1);
+        assert_eq!(menu_app_mode(Some("system")), 1);
+        assert_eq!(menu_app_mode(Some("neon")), 1);
     }
 }

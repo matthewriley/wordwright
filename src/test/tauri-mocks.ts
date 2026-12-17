@@ -21,6 +21,7 @@ import type * as apiCore from "@tauri-apps/api/core";
 import type * as apiEvent from "@tauri-apps/api/event";
 import type * as pluginDialog from "@tauri-apps/plugin-dialog";
 import type * as pluginFs from "@tauri-apps/plugin-fs";
+import type * as pluginOpener from "@tauri-apps/plugin-opener";
 import type * as pluginOs from "@tauri-apps/plugin-os";
 import type * as pluginProcess from "@tauri-apps/plugin-process";
 import type * as pluginUpdater from "@tauri-apps/plugin-updater";
@@ -29,15 +30,28 @@ export const dialog = {
   open: vi.fn<typeof pluginDialog.open>(),
   save: vi.fn<typeof pluginDialog.save>(),
   message: vi.fn<typeof pluginDialog.message>(),
+  ask: vi.fn<typeof pluginDialog.ask>(),
 };
 
 export const fs = {
   readTextFile: vi.fn<typeof pluginFs.readTextFile>(),
   writeTextFile: vi.fn<typeof pluginFs.writeTextFile>(),
+  // Spec 016: DOCX export writes bytes, not text.
+  writeFile: vi.fn<typeof pluginFs.writeFile>(),
+  // Spec 015. watchImmediate rather than watch: the app owns the debounce
+  // (rule 5), so the plugin's own timer is not in the path. The function it
+  // resolves to is the unwatch command, so there is no separate `unwatch`
+  // export in this plugin version to mock.
+  watchImmediate: vi.fn<typeof pluginFs.watchImmediate>(),
 };
 
 export const os = {
   platform: vi.fn<typeof pluginOs.platform>(() => "macos"),
+};
+
+export const opener = {
+  openUrl: vi.fn<typeof pluginOpener.openUrl>(async () => {}),
+  openPath: vi.fn<typeof pluginOpener.openPath>(async () => {}),
 };
 
 export const process = {
@@ -107,9 +121,14 @@ export const menuApi = {
 
 /** Reset every double and re-seed the harmless defaults. Call in `beforeEach`. */
 export function resetTauriMocks(): void {
-  for (const group of [dialog, fs, os, process, updater, app, core, event]) {
+  for (const group of [dialog, fs, os, opener, process, updater, app, core, event]) {
     for (const spy of Object.values(group)) spy.mockReset();
   }
+  opener.openUrl.mockResolvedValue(undefined);
+  opener.openPath.mockResolvedValue(undefined);
+  // A watcher that arms successfully but never fires, unless a test seeds it.
+  fs.watchImmediate.mockReset().mockResolvedValue(() => {});
+  dialog.ask.mockReset().mockResolvedValue(false);
   tauriWindow.close.mockReset().mockResolvedValue(undefined);
   tauriWindow.setTitle.mockReset().mockResolvedValue(undefined);
   tauriWindow.setTheme.mockReset().mockResolvedValue(undefined);

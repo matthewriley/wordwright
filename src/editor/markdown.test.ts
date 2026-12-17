@@ -54,6 +54,26 @@ describe("markdown round-trip", () => {
     expect(out).toContain("two");
   });
 
+  // Spec 014: lists serialize tight (no blank line between items), so the
+  // shapes the indent commands produce are also the shapes a save writes.
+  // Before tightLists was set, every list came back loose.
+  it("writes a three-level bullet list tight, at 2-space indents", () => {
+    expect(expectIdempotent("- one\n  - two\n    - three\n")).toBe("- one\n  - two\n    - three");
+  });
+
+  it("writes an ordered list nested in a bullet list", () => {
+    expect(expectIdempotent("- one\n  1. a\n  2. b\n- two\n")).toBe("- one\n  1. a\n  2. b\n- two");
+  });
+
+  it("writes a task list nested in a bullet list", () => {
+    expect(expectIdempotent("- one\n  - [ ] a\n  - [x] b\n- two\n")).toBe("- one\n  - [ ] a\n  - [x] b\n- two");
+  });
+
+  it("keeps a flat list on consecutive lines", () => {
+    expect(expectIdempotent("- one\n- two\n")).toBe("- one\n- two");
+    expect(expectIdempotent("1. one\n2. two\n3. three\n")).toBe("1. one\n2. two\n3. three");
+  });
+
   it("task lists, checked and unchecked", () => {
     const doc = markdownParser.parse("- [x] done\n- [ ] not done\n")!;
     let sawChecked = false;

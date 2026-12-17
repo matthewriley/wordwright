@@ -11,6 +11,7 @@ vi.mock("@tauri-apps/api/window", async () => (await import("./test/tauri-mocks"
 import { dialog, fs, os, resetTauriMocks } from "./test/tauri-mocks";
 import { installKeyboardShortcuts } from "./keyboard-shortcuts";
 import { FindBar } from "./editor/FindBar";
+import { SourceView } from "./editor/SourceView";
 import { tabManager } from "./editor/store";
 import { createEditorView, parseMarkdown } from "./test/fixtures";
 
@@ -122,6 +123,72 @@ describe("Windows keyboard fallback", () => {
 
     expect(event.defaultPrevented).toBe(false);
     expect(view.state.doc.rangeHasMark(1, 6, view.state.schema.marks.code)).toBe(false);
+  });
+
+  // Clicking a tab focuses its <button>, so ProseMirror's own Mod-a never
+  // sees Ctrl+A and the webview falls back to selecting the whole window
+  // (toolbar and tab labels included). The fallback must run the same
+  // command the Edit menu does.
+  it("selects the whole document when focus is outside the editor", () => {
+    const { view } = activeTab();
+    const tabButton = document.createElement("button");
+    document.body.appendChild(tabButton);
+    tabButton.focus();
+
+    const event = press({ key: "a", code: "KeyA", ctrlKey: true });
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(view.state.selection.from).toBe(0);
+    expect(view.state.selection.to).toBe(view.state.doc.content.size);
+  });
+
+  it("leaves Ctrl+A alone while a text input has focus", () => {
+    const { view } = activeTab();
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    input.focus();
+
+    const event = press({ key: "a", code: "KeyA", ctrlKey: true });
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(view.state.selection.from).toBe(1);
+    expect(view.state.selection.to).toBe(6);
+  });
+
+  it("selects the source textarea in source mode", () => {
+    const { tab } = activeTab();
+    tab.toggleSourceMode();
+    render(<SourceView />);
+    const textarea = document.querySelector<HTMLTextAreaElement>(".source-view")!;
+    expect(textarea).not.toBeNull();
+
+    // Put focus back on chrome, the way a tab click leaves it.
+    const tabButton = document.createElement("button");
+    document.body.appendChild(tabButton);
+    tabButton.focus();
+
+    const event = press({ key: "a", code: "KeyA", ctrlKey: true });
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(textarea);
+    expect(textarea.selectionStart).toBe(0);
+    expect(textarea.selectionEnd).toBe(textarea.value.length);
+  });
+
+  it("does not select all while a modal owns focus", () => {
+    const { view } = activeTab();
+    const dialogElement = document.createElement("dialog");
+    dialogElement.setAttribute("open", "");
+    document.body.appendChild(dialogElement);
+    const tabButton = document.createElement("button");
+    document.body.appendChild(tabButton);
+    tabButton.focus();
+
+    const event = press({ key: "a", code: "KeyA", ctrlKey: true });
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(view.state.selection.from).toBe(1);
+    expect(view.state.selection.to).toBe(6);
   });
 
   it("does nothing on macOS", () => {

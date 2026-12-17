@@ -8,7 +8,8 @@ import { openFindBar } from "./editor/FindBar";
 import { openPreferences } from "./editor/PreferencesModal";
 import { FORMAT_SHORTCUTS } from "./editor/format-shortcuts";
 import { runFormatAction } from "./editor/format-actions";
-import { newTab, openFile, requestCloseTab, saveFile, saveFileAs } from "./file-operations";
+import { newTab, openFile, reloadActiveFromDisk, requestCloseTab, saveFile, saveFileAs } from "./file-operations";
+import { exportToDocx, exportToPdf } from "./export/export-actions";
 import { checkForUpdates } from "./updater";
 // package.json is the release's version of record (the bump commit sets
 // it alongside tauri.conf.json/Cargo.toml) — importing it here keeps the
@@ -69,6 +70,31 @@ export async function buildAppMenu(): Promise<void> {
       { id: "open", text: "Open…", accelerator: "CmdOrCtrl+O", action: () => void openFile() },
       { id: "save", text: "Save", accelerator: "CmdOrCtrl+S", action: () => void saveFile(tabManager.activeDocument()!) },
       { id: "save-as", text: "Save As…", accelerator: "CmdOrCtrl+Shift+S", action: () => void saveFileAs(tabManager.activeDocument()!) },
+      // Spec 015. No accelerator: Cmd+R belongs to the webview, and adding a
+      // Windows fallback case just to mirror a macOS-only chord would be
+      // more machinery than the menu item is worth.
+      { id: "reload-from-disk", text: "Reload from Disk", action: () => void reloadActiveFromDisk() },
+      { item: "Separator" },
+      // Spec 016: exactly two exports, in this order, with specific labels —
+      // no generic "Export…" that implies a format picker. Menu-only, no
+      // accelerators (a native one would also need a keyboard-shortcuts.ts
+      // case to survive on Windows).
+      {
+        id: "export-pdf",
+        text: "Export to PDF…",
+        action: () => {
+          const tab = tabManager.activeDocument();
+          if (tab) void exportToPdf(tab);
+        },
+      },
+      {
+        id: "export-docx",
+        text: "Export to DOCX…",
+        action: () => {
+          const tab = tabManager.activeDocument();
+          if (tab) void exportToDocx(tab);
+        },
+      },
       { item: "Separator" },
       // Closes the active TAB, not the window — Cmd+W is the conventional
       // "close this document" shortcut once tabs exist. Closing the last
@@ -117,7 +143,11 @@ export async function buildAppMenu(): Promise<void> {
     formatItems.push({
       id: `format-${shortcut.id}`,
       text: shortcut.label,
-      accelerator: shortcut.accelerator,
+      // The indent pair has no accelerator on purpose (spec 014): a native
+      // Tab accelerator is app-wide in muda and would swallow Tab, including
+      // focus traversal. Their keys are the editor keymap's; the toolbar
+      // tooltip still names them.
+      ...(shortcut.accelerator ? { accelerator: shortcut.accelerator } : {}),
       // Source-mode and no-document cases are handled inside
       // runFormatAction — a menu item can't be conditionally disabled
       // without rebuilding the whole menu on every state change.

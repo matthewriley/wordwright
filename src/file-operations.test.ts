@@ -6,9 +6,18 @@ vi.mock("@tauri-apps/plugin-fs", async () => (await import("./test/tauri-mocks")
 vi.mock("@tauri-apps/api/window", async () => (await import("./test/tauri-mocks")).windowApi);
 // The discard prompt is UI; these tests drive its answer directly.
 vi.mock("./editor/ConfirmDiscardModal", () => ({ confirmDiscardChanges: vi.fn() }));
+// Spec 015's watcher is tested on its own; here only the wiring matters.
+vi.mock("./editor/watch", () => ({
+  armWatcher: vi.fn(),
+  disarmWatcher: vi.fn(),
+  noteSelfWrite: vi.fn(),
+  retargetWatcher: vi.fn(),
+  reloadFromDisk: vi.fn(async () => true),
+}));
 
 import { dialog, fs, tauriWindow, resetTauriMocks } from "./test/tauri-mocks";
 import { confirmDiscardChanges } from "./editor/ConfirmDiscardModal";
+import { armWatcher, disarmWatcher, noteSelfWrite, retargetWatcher } from "./editor/watch";
 import { tabManager, type Document } from "./editor/store";
 import { createEditorView, parseMarkdown } from "./test/fixtures";
 import { openFile, openFileByPath, requestCloseTab, saveFile, saveFileAs } from "./file-operations";
@@ -26,6 +35,10 @@ function setupTab(markdown = "# Title\n"): { tab: Document; destroy(): void } {
 beforeEach(() => {
   resetTauriMocks();
   confirmDiscard.mockReset();
+  vi.mocked(armWatcher).mockClear();
+  vi.mocked(disarmWatcher).mockClear();
+  vi.mocked(noteSelfWrite).mockClear();
+  vi.mocked(retargetWatcher).mockClear();
   tabManager.documents.length = 0;
   tabManager.activeId = null;
 });
@@ -124,8 +137,7 @@ describe("opening files", () => {
   });
 });
 
-describe("requestCloseTab", () => {
-  it("closes a clean tab without prompting", async () => {
+describe("requestCloseTab", () => {  it("closes a clean tab without prompting", async () => {
     const { tab } = setupTab();
     await expect(requestCloseTab(tab.id)).resolves.toBe(true);
     expect(confirmDiscard).not.toHaveBeenCalled();
@@ -173,5 +185,48 @@ describe("requestCloseTab", () => {
 
     await expect(requestCloseTab(tab.id)).resolves.toBe(false);
     expect(tabManager.documents).toHaveLength(1);
+  });
+});
+
+// Spec 015's wiring: which watcher call each file operation makes. The
+// watcher's own behavior is covered by watch.test.ts.
+describe("live reload wiring", () => {
+  it("arms a watcher for an opened path with the content it just read", async () => {
+    fs.readTextFile.mockResolvedValue("# Opened\n");
+
+    await openFileByPath("/tmp/opened.md");
+
+    expect(armWatcher).toHaveBeenCalledWith(tabManager.documents[0], "/tmp/opened.md", "# Opened\n");
+  });
+
+  it("records the exact text a save wrote, before marking the tab saved", async () => {
+    const { tab } = setupTab("# Original\n");
+    tab.markSaved("/tmp/tracked.md", tab.view!.state.doc);
+    tab.view!.dispatch(tab.view!.state.tr.insertText("edited ", 1));
+
+    await saveFile(tab);
+
+    const written = fs.writeTextFile.mock.calls[0][1] as string;
+    expect(noteSelfWrite).toHaveBeenCalledWith("/tmp/tracked.md", written);
+    expect(written).toContain("edited");
+  });
+
+  it("retargets the watcher to the new path after Save As", async () => {
+    dialog.save.mockResolvedValue("/tmp/other");
+    const { tab } = setupTab();
+
+    await saveFileAs(tab);
+
+    const written = fs.writeTextFile.mock.calls[0][1] as string;
+    expect(noteSelfWrite).toHaveBeenCalledWith("/tmp/other.md", written);
+    expect(retargetWatcher).toHaveBeenCalledWith(tab, "/tmp/other.md", written);
+  });
+
+  it("disarms the watcher when a tab closes", async () => {
+    const { tab } = setupTab();
+
+    await requestCloseTab(tab.id);
+
+    expect(disarmWatcher).toHaveBeenCalledWith(tab.id);
   });
 });

@@ -29,6 +29,12 @@ describe("@tauri-apps surface", () => {
     expectCallable(dialog.message, "dialog.message");
     expectCallable(fs.readTextFile, "fs.readTextFile");
     expectCallable(fs.writeTextFile, "fs.writeTextFile");
+    // Spec 016: DOCX export writes a Uint8Array.
+    expectCallable(fs.writeFile, "fs.writeFile");
+    // Spec 015: the live-reload surface. The disposer watchImmediate
+    // resolves to is what calls the unwatch command, so that is the whole
+    // surface — this plugin version exports no standalone unwatch.
+    expectCallable(fs.watchImmediate, "fs.watchImmediate");
     expectCallable(os.platform, "os.platform");
     expectCallable(process.relaunch, "process.relaunch");
     expectCallable(updater.check, "updater.check");
@@ -46,7 +52,7 @@ describe("@tauri-apps surface", () => {
     expect(menu.Submenu.new).toBeTypeOf("function");
   });
 
-  it("exposes the opener plugin that is registered but not called from the app", () => {
+  it("exposes the opener plugin that external links are opened through", () => {
     expectCallable(opener.openUrl, "opener.openUrl");
     expectCallable(opener.openPath, "opener.openPath");
   });

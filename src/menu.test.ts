@@ -9,10 +9,14 @@ vi.mock("@tauri-apps/plugin-dialog", async () => (await import("./test/tauri-moc
 vi.mock("@tauri-apps/plugin-fs", async () => (await import("./test/tauri-mocks")).fs);
 vi.mock("@tauri-apps/plugin-updater", async () => (await import("./test/tauri-mocks")).updater);
 vi.mock("@tauri-apps/plugin-process", async () => (await import("./test/tauri-mocks")).process);
+// Spec 016's export actions are tested on their own; the menu only has to
+// call them with the active tab.
+vi.mock("./export/export-actions", () => ({ exportToPdf: vi.fn(), exportToDocx: vi.fn() }));
 
-import { menuRecords, os, resetTauriMocks } from "./test/tauri-mocks";
+import { dialog, fs, menuRecords, os, resetTauriMocks } from "./test/tauri-mocks";
 import { buildAppMenu } from "./menu";
 import { FORMAT_SHORTCUTS } from "./editor/format-shortcuts";
+import { exportToDocx, exportToPdf } from "./export/export-actions";
 import { tabManager } from "./editor/store";
 import { createEditorView, parseMarkdown } from "./test/fixtures";
 import { TextSelection } from "prosemirror-state";
@@ -78,6 +82,63 @@ describe("buildAppMenu", () => {
     expect(item("File", "save-as").accelerator).toBe("CmdOrCtrl+Shift+S");
     expect(item("Edit", "find").accelerator).toBe("CmdOrCtrl+F");
     expect(item("View", "source").accelerator).toBe("CmdOrCtrl+/");
+  });
+
+  // Spec 015: menu-only on purpose. A Cmd+R accelerator would need a
+  // Windows fallback case to keep parity, and Tab/Cmd+R belong elsewhere.
+  it("has Reload from Disk in the File menu with no accelerator", async () => {
+    resetTauriMocks();
+    resetTabs();
+    await buildAppMenu();
+
+    const reload = item("File", "reload-from-disk");
+    expect(reload.text).toBe("Reload from Disk");
+    expect(reload.accelerator).toBeUndefined();
+  });
+
+  // Spec 016: exactly two exports, in this order, no accelerators, and no
+  // generic "Export…" that would imply a format picker.
+  it("has exactly two export items, in order, with no accelerators", async () => {
+    resetTauriMocks();
+    resetTabs();
+    await buildAppMenu();
+
+    const fileItems = (submenu("File")!.items as MenuItemLike[]).filter((candidate) => candidate.id);
+    const ids = fileItems.map((candidate) => candidate.id);
+    const pdfIndex = ids.indexOf("export-pdf");
+    expect(pdfIndex).toBeGreaterThan(ids.indexOf("save-as"));
+    expect(ids[pdfIndex + 1]).toBe("export-docx");
+
+    expect(item("File", "export-pdf").text).toBe("Export to PDF…");
+    expect(item("File", "export-docx").text).toBe("Export to DOCX…");
+    expect(item("File", "export-pdf").accelerator).toBeUndefined();
+    expect(item("File", "export-docx").accelerator).toBeUndefined();
+    expect(fileItems.some((candidate) => candidate.text === "Export…")).toBe(false);
+  });
+
+  it("hands the active tab to each export action", async () => {
+    resetTauriMocks();
+    resetTabs();
+    await buildAppMenu();
+    const { tab } = activeTab("plain text\n");
+
+    item("File", "export-pdf").action!();
+    item("File", "export-docx").action!();
+
+    expect(exportToPdf).toHaveBeenCalledWith(tab);
+    expect(exportToDocx).toHaveBeenCalledWith(tab);
+  });
+
+  it("does not reload an untitled tab from the menu", async () => {
+    resetTauriMocks();
+    resetTabs();
+    await buildAppMenu();
+    activeTab("plain text\n");
+
+    item("File", "reload-from-disk").action!();
+
+    expect(fs.readTextFile).not.toHaveBeenCalled();
+    expect(dialog.ask).not.toHaveBeenCalled();
   });
 
   it("builds the macOS app menu with Preferences before File", async () => {

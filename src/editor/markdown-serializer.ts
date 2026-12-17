@@ -80,6 +80,11 @@ function renderTable(state: MarkdownSerializerState, node: PMNode): void {
   state.closeBlock(node);
 }
 
+// `tightLists` is read at runtime by MarkdownSerializerState.renderList but
+// is missing from the package's public .d.ts (like `out`/`inAutolink`
+// above), so it needs the same kind of cast rather than an `as any`.
+const serializerOptions = { tightLists: true } as unknown as ConstructorParameters<typeof MarkdownSerializer>[2];
+
 export const markdownSerializer = new MarkdownSerializer(
   {
     blockquote(state, node) {
@@ -177,4 +182,14 @@ export const markdownSerializer = new MarkdownSerializer(
       escape: false,
     },
   },
+  // tightLists: a list's items are written on consecutive lines, with no
+  // blank line between them. prosemirror-markdown defaults this to false,
+  // which made every saved list loose — a tight list in a file gained blank
+  // lines between its items on the first save, and nested lists (spec 014)
+  // came back as `- one\n\n  - two` instead of `- one\n  - two`. The schema
+  // has no per-list `tight` attribute (spec 014 keeps schema changes out of
+  // scope), so this is a global choice rather than per-list fidelity: a
+  // deliberately loose list is normalized to tight on save. Semantically
+  // identical, and tight is what hand-written markdown looks like.
+  serializerOptions,
 );

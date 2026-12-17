@@ -22,6 +22,8 @@ export type FormatActionId =
   | "bullet-list"
   | "ordered-list"
   | "task-list"
+  | "increase-indent"
+  | "decrease-indent"
   | "blockquote"
   | "code-block"
   | "link";
@@ -34,8 +36,16 @@ export interface FormatShortcut {
   /** Menu item text, also used (plus the chord) for the toolbar tooltip. */
   label: string;
   group: FormatGroup;
-  /** Tauri/muda accelerator syntax, e.g. "CmdOrCtrl+Shift+E". */
-  accelerator: string;
+  /**
+   * Tauri/muda accelerator syntax, e.g. "CmdOrCtrl+Shift+E".
+   *
+   * Absent for the indent pair (spec 014), which is bound to bare Tab /
+   * Shift-Tab in the editor keymap instead. A native `Tab` accelerator is
+   * not an option: muda registers accelerators app-wide, so it would swallow
+   * Tab everywhere, including focus traversal. An entry has either both of
+   * `accelerator`/`code` or neither — format-shortcuts.test.ts enforces that.
+   */
+  accelerator?: string;
   /**
    * `KeyboardEvent.code` — the PHYSICAL key, not `.key`. The Windows
    * fallback must match on this: with Ctrl+Shift held, `.key` reports the
@@ -43,19 +53,25 @@ export interface FormatShortcut {
    * corresponds to the key we bound. `.code` is stable across layouts and
    * modifier state.
    */
-  code: string;
+  code?: string;
   /** Whether Shift is part of the chord. Everything here is Ctrl/Cmd-based. */
   shift?: boolean;
   /**
    * How the Windows path fires. "editor" is handled inside the editor
-   * already — ProseMirror's own keymap plugin (bold/italic) or
-   * Editor.tsx's keydown intercept (link) — and needs nothing from spec
-   * 008; "fallback" needs a window-level listener because Tauri's native
-   * accelerator dispatch never matches on Windows. Never "fallback" for
-   * something the editor also handles — that would run the command twice
-   * for one keystroke.
+   * already — ProseMirror's own keymap plugin (bold/italic, and the indent
+   * pair's Tab/Shift-Tab) or Editor.tsx's keydown intercept (link) — and
+   * needs nothing from spec 008; "fallback" needs a window-level listener
+   * because Tauri's native accelerator dispatch never matches on Windows.
+   * Never "fallback" for something the editor also handles — that would run
+   * the command twice for one keystroke.
    */
   routed: "editor" | "fallback";
+  /**
+   * Tooltip-only chord for an entry with no menu accelerator, printed
+   * verbatim. `acceleratorLabel` has no Tab entry and prints Tauri syntax,
+   * not a keystroke, so a literal is simpler than teaching it one.
+   */
+  chordLabel?: string;
 }
 
 export const FORMAT_SHORTCUTS: readonly FormatShortcut[] = [
@@ -101,6 +117,10 @@ export const FORMAT_SHORTCUTS: readonly FormatShortcut[] = [
     shift: true,
     routed: "fallback",
   },
+  // Spec 014. No accelerator: Tab/Shift-Tab live in the editor keymap (see
+  // the interface note above), and the chordLabel is what the toolbar prints.
+  { id: "increase-indent", label: "Increase Indent", group: "lists", chordLabel: "Tab", routed: "editor" },
+  { id: "decrease-indent", label: "Decrease Indent", group: "lists", chordLabel: "Shift+Tab", routed: "editor" },
   {
     id: "blockquote",
     label: "Blockquote",
@@ -190,5 +210,6 @@ export function acceleratorLabel(accelerator: string, isMacOS: boolean): string 
 /** Toolbar tooltip: "Bold (⇧⌘B)" / "Bold (Ctrl+Shift+B)". */
 export function formatShortcutTitle(id: FormatActionId, isMacOS: boolean): string {
   const shortcut = findFormatShortcut(id);
-  return `${shortcut.label} (${acceleratorLabel(shortcut.accelerator, isMacOS)})`;
+  const chord = shortcut.accelerator ? acceleratorLabel(shortcut.accelerator, isMacOS) : shortcut.chordLabel;
+  return chord ? `${shortcut.label} (${chord})` : shortcut.label;
 }

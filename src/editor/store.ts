@@ -1,10 +1,15 @@
 import { useSyncExternalStore } from "react";
-import { TextSelection, type Command, type EditorState } from "prosemirror-state";
+import { Selection, TextSelection, type Command, type EditorState } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import type { Node as PMNode } from "prosemirror-model";
 import { schema } from "./schema";
 import { markdownParser } from "./markdown-parser";
 import { markdownSerializer } from "./markdown-serializer";
+
+// Spec 015. "changed" is an external edit against unsaved work, "removed" is
+// a file that disappeared, "error" is a read/parse failure — the three ways a
+// tab can be out of step with its file without the user having done anything.
+export type ConflictKind = "none" | "changed" | "removed" | "error";
 
 // One open tab. Everything here is per-document — confirmed during
 // Milestone 7 planning that nothing in the pre-tabs single-document store
@@ -21,6 +26,8 @@ export class Document {
   filePath: string | null;
   sourceMode = false;
   untitledName: string | null;
+  conflict: ConflictKind = "none";
+  conflictMessage = "";
   private savedDoc: PMNode | null = null;
   private sourceDraft = "";
   private sourceDraftBaseline = "";
@@ -55,6 +62,62 @@ export class Document {
     this.filePath = filePath;
     this.savedDoc = doc;
     this.notifyMeta();
+  }
+
+  // Spec 015. Conflict state is per tab and survives tab switches, so it
+  // lives here rather than in the watcher: the watcher decides *when* a tab
+  // is out of step with its file, the document records what the user sees.
+  markConflict(kind: ConflictKind, message: string): void {
+    if (this.conflict === kind && this.conflictMessage === message) return;
+    this.conflict = kind;
+    this.conflictMessage = message;
+    this.notifyTabState();
+  }
+
+  clearConflict(): void {
+    if (this.conflict === "none") return;
+    this.conflict = "none";
+    this.conflictMessage = "";
+    this.notifyTabState();
+  }
+
+  // Replaces the whole document in one transaction, keeping the view, the
+  // plugins and the undo history — the same shape commitDraftToDoc() uses.
+  // One Cmd+Z therefore restores the pre-reload content, and the baseline is
+  // reset so the tab reads as clean against what is now on disk.
+  reloadFromDisk(next: PMNode): void {
+    if (!this.view) return;
+    const { state } = this.view;
+    const { from, to } = state.selection;
+    const tr = state.tr.replaceWith(0, state.doc.content.size, next.content);
+
+    // The replacement maps every old position onto the step boundary, which
+    // would collapse the caret to the top of the document. Clamp the old
+    // offsets into the new doc instead, so an edit elsewhere leaves the
+    // caret where it was; fall back to the end when the offset no longer
+    // lands inside a textblock.
+    const limit = tr.doc.content.size;
+    const clamp = (pos: number) => Math.max(0, Math.min(pos, limit));
+    try {
+      tr.setSelection(TextSelection.create(tr.doc, clamp(from), clamp(to)));
+    } catch {
+      tr.setSelection(Selection.atEnd(tr.doc));
+    }
+
+    this.view.dispatch(tr);
+    this.savedDoc = this.view.state.doc;
+
+    // Source mode holds its own text; refresh both sides or the next
+    // toggle-out would parse the stale draft back over the new content.
+    if (this.sourceMode) {
+      this.sourceDraft = markdownSerializer.serialize(this.view.state.doc);
+      this.sourceDraftBaseline = this.sourceDraft;
+      this.notifySource();
+    }
+
+    this.conflict = "none";
+    this.conflictMessage = "";
+    this.notifyTabState();
   }
 
   isDirty(): boolean {
@@ -123,6 +186,14 @@ export class Document {
 
   notifySource(): void {
     this.manager.onDocumentNotifySource(this.id);
+  }
+
+  // Spec 015: unlike notify(), this must reach the tab strip even for a
+  // background tab — a conflict badge on a tab nobody is looking at is the
+  // whole point. onTabStateChanged keeps the active-only rule for the
+  // document channels themselves.
+  notifyTabState(): void {
+    this.manager.onTabStateChanged(this.id);
   }
 }
 
@@ -200,6 +271,17 @@ export class TabManager {
     this.sourceListeners.forEach((listener) => listener());
   }
 
+  // Spec 015. Fires the tabs channel for *any* tab, so a background tab's
+  // dirty/conflict badge updates when its file changes on disk. Deliberately
+  // not folded into onDocumentNotify: that one's active-only rule exists so
+  // keystrokes in one tab don't re-render the others, and a reload has no
+  // such cost.
+  onTabStateChanged(id: string): void {
+    this.tabsListeners.forEach((listener) => listener());
+    if (id !== this.activeId) return;
+    this.metaListeners.forEach((listener) => listener());
+  }
+
   private notifyAll(): void {
     this.tabsListeners.forEach((listener) => listener());
     this.stateListeners.forEach((listener) => listener());
@@ -245,9 +327,19 @@ export class TabManager {
   // Same "cheap stable string sentinel" trick as getMetaSnapshot — the
   // real tab list returned by useTabs() is re-derived fresh each render,
   // this snapshot's only job is telling useSyncExternalStore when to
-  // bother re-rendering at all.
+  // bother re-rendering at all. Conflict is part of it so a background
+  // tab's badge (spec 015) updates without a tab switch.
   getTabsSnapshot = (): string =>
-    this.documents.map((doc) => `${doc.id}:${doc.title}:${doc.isDirty()}`).join("|") + "#" + (this.activeId ?? "");
+    this.documents
+      .map((doc) => `${doc.id}:${doc.title}:${doc.isDirty()}:${doc.conflict}`)
+      .join("|") +
+    "#" +
+    (this.activeId ?? "");
+
+  getConflictSnapshot = (): string => {
+    const doc = this.activeDocument();
+    return doc ? `${doc.conflict}:${doc.conflictMessage}` : "";
+  };
 }
 
 export const tabManager = new TabManager();
@@ -267,6 +359,15 @@ export function useDocumentMeta(): DocumentMeta {
   return { filePath: doc?.filePath ?? null, isDirty: doc?.isDirty() ?? false };
 }
 
+// Spec 015: the active tab's out-of-step-with-disk state, for the banner and
+// the tab strip. Shares the meta channel with useDocumentMeta — a conflict
+// change on the active tab fires it, and a tab switch fires everything.
+export function useDocumentConflict(): { kind: ConflictKind; message: string } {
+  useSyncExternalStore(tabManager.subscribeMeta, tabManager.getConflictSnapshot);
+  const doc = tabManager.activeDocument();
+  return { kind: doc?.conflict ?? "none", message: doc?.conflictMessage ?? "" };
+}
+
 export function useSourceMode(): boolean {
   return useSyncExternalStore(tabManager.subscribeSource, tabManager.getSourceModeSnapshot);
 }
@@ -279,11 +380,17 @@ export interface TabSummary {
   id: string;
   title: string;
   dirty: boolean;
+  conflict: ConflictKind;
 }
 
 export function useTabs(): TabSummary[] {
   useSyncExternalStore(tabManager.subscribeTabs, tabManager.getTabsSnapshot);
-  return tabManager.documents.map((doc) => ({ id: doc.id, title: doc.title, dirty: doc.isDirty() }));
+  return tabManager.documents.map((doc) => ({
+    id: doc.id,
+    title: doc.title,
+    dirty: doc.isDirty(),
+    conflict: doc.conflict,
+  }));
 }
 
 export function useActiveTabId(): string | null {
@@ -299,6 +406,31 @@ export function run(command: Command): void {
   if (!view) return;
   command(view.state, view.dispatch, view);
   view.focus();
+}
+
+// Clicking the tab strip moves DOM focus onto a <button> (WebView2 focuses
+// buttons on click; WKWebView doesn't, which is why the symptom is
+// Windows-only), and that button — not the document — then receives every
+// keystroke: typing goes nowhere and Ctrl+A selects the whole window instead
+// of the text. Returning focus to the active document fixes both. Deferred by
+// one frame on purpose: every tab's EditorView stays mounted for the tab's
+// lifetime, but an inactive one is display:none, so the view for the tab
+// that just became active cannot accept focus until React has re-rendered
+// and un-hidden it. In source mode the textarea is the equivalent surface.
+export function focusActiveEditor(): void {
+  requestAnimationFrame(() => {
+    const activeDocument = tabManager.activeDocument();
+    if (!activeDocument) return;
+    // A modal owns the interaction; the frame delay is long enough for one
+    // to have opened, and focus belongs in the dialog, not behind it.
+    if (document.querySelector("dialog[open]")) return;
+
+    if (activeDocument.sourceMode) {
+      document.querySelector<HTMLTextAreaElement>(".source-view")?.focus();
+      return;
+    }
+    activeDocument.view?.focus();
+  });
 }
 
 // For the table context menu: a right-click doesn't reliably move the text

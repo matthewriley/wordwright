@@ -1,0 +1,55 @@
+/*
+ * Spec 015's conflict affordance. Sits between the tab strip and the
+ * scrolling document pane, full width, so it stays put while the document
+ * scrolls and reads as belonging to the tab above it.
+ *
+ * Colour is the fixed danger text token, not the accent: "your file changed
+ * underneath you" must read the same whichever of the four accent swatches
+ * is selected (the same reasoning as tokens.css's danger note).
+ */
+.conflict-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--ww-space-sm2);
+  padding: var(--ww-space-xs) var(--ww-space-lg);
+  border-bottom: 1px solid var(--ww-color-chrome-border-strong);
+  background: var(--ww-color-chrome-surface);
+  font-size: var(--ww-font-size-sm);
+  color: var(--ww-color-chrome-text-strong);
+}
+
+.conflict-banner-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.conflict-banner[data-conflict="removed"] .conflict-banner-text,
+.conflict-banner[data-conflict="error"] .conflict-banner-text {
+  color: var(--ww-color-danger-text);
+}
+
+.conflict-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ww-space-xs);
+}
+
+.conflict-banner-button {
+  font: inherit;
+  font-size: var(--ww-font-size-sm);
+  padding: 2px 10px;
+  border: 1px solid var(--ww-color-chrome-border-strong);
+  border-radius: var(--ww-radius-sm);
+  background: var(--ww-color-chrome-surface);
+  color: var(--ww-color-chrome-text-strong);
+  cursor: pointer;
+}
+
+.conflict-banner-button:hover {
+  background: var(--ww-color-chrome-surface-raised);
+}
+
+.conflict-banner-button[data-secondary="true"] {
+  border-color: transparent;
+  color: var(--ww-color-chrome-text-muted);
+}

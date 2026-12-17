@@ -1,0 +1,106 @@
+/*
+ * Spec 016's print stylesheet. Imported from main.tsx (not from a component)
+ * because the rules are global: #print-surface has to be able to hide the
+ * app and show the document the moment the native panel opens.
+ *
+ * The document palette is pinned to light values here. tokens.css sets the
+ * doc-surface tokens at :root (and a dark set under [data-theme="dark"]), so
+ * inheriting them would print a dark page with light text for a dark-mode
+ * user — the one thing rule 5 forbids.
+ */
+
+#print-surface {
+  display: none;
+}
+
+@media print {
+  #root {
+    display: none !important;
+  }
+
+  #print-surface {
+    display: block;
+    /* Explicit light values, not theme tokens (rule 5). */
+    --ww-color-doc-text: #1f2328;
+    --ww-color-doc-text-muted: #59636e;
+    --ww-color-doc-border: #d1d9e0;
+    --ww-color-doc-surface-muted: #f6f8fa;
+    --ww-color-doc-code-inline-bg: #818b981f;
+    --ww-color-doc-link: #0969da;
+    color: #1f2328;
+    background: #ffffff;
+  }
+
+  /* The panel owns paper size and margins; no `size` here so Letter and A4
+     both come out right. */
+  @page {
+    margin: 1in;
+  }
+
+  #print-surface #doc {
+    /* @page supplies the margin on paper; the editor's 32/48px padding
+       would double it. */
+    padding: 0;
+    min-height: 0;
+    color: var(--ww-color-doc-text);
+    /* Code shading and table headers are part of the document, not chrome. */
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  #print-surface #doc a {
+    color: var(--ww-color-doc-link);
+  }
+
+  /* Tables scroll horizontally on screen; on paper they must fit the page
+     and never be cut mid-row. */
+  #print-surface #doc table {
+    display: table;
+    width: 100%;
+    table-layout: auto;
+    max-width: 100%;
+  }
+  #print-surface #doc tr {
+    break-inside: avoid;
+  }
+
+  /* Code blocks scroll on screen; on paper they wrap instead of clipping. */
+  #print-surface #doc pre {
+    overflow: visible;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  /* DOMSerializer does not run node views, so a task item is a bare
+     <li data-task data-checked> — no checkbox element and no flex wrapper.
+     Draw the glyph from the attribute and keep the item's marker off. */
+  #print-surface #doc li[data-task] {
+    display: list-item;
+    list-style: none;
+  }
+  #print-surface #doc li[data-task]::before {
+    content: "☐ ";
+  }
+  #print-surface #doc li[data-task][data-checked="true"]::before {
+    content: "☑ ";
+  }
+
+  /* Pagination rules (spec 016). */
+  #print-surface #doc h1,
+  #print-surface #doc h2,
+  #print-surface #doc h3,
+  #print-surface #doc h4,
+  #print-surface #doc h5,
+  #print-surface #doc h6 {
+    break-after: avoid;
+  }
+  #print-surface #doc pre,
+  #print-surface #doc table,
+  #print-surface #doc blockquote {
+    break-inside: avoid;
+  }
+  #print-surface #doc p {
+    orphans: 2;
+    widows: 2;
+  }
+}

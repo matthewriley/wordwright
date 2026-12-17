@@ -28,6 +28,15 @@ function activeTab(markdown: string, selection?: { from: number; to: number }): 
   return tab;
 }
 
+/** Selection over the first occurrence of `text`, so tests need no positions. */
+function selectText(markdown: string, text: string): { from: number; to: number } {
+  let from = -1;
+  parseMarkdown(markdown).descendants((node, pos) => {
+    if (from < 0 && node.isText && node.text!.includes(text)) from = pos + node.text!.indexOf(text);
+  });
+  return { from, to: from + text.length };
+}
+
 beforeEach(() => {
   resetTauriMocks();
   tabManager.documents.length = 0;
@@ -94,6 +103,46 @@ describe("Toolbar", () => {
     expect(tab.view!.state.doc.firstChild!.type.name).toBe("bullet_list");
   });
 
+  // Spec 014: the indent pair sits immediately after the three list toggles,
+  // and each button runs the same command as its key binding.
+  it("places the indent pair right after the list toggles", () => {
+    activeTab("plain\n");
+    render(<Toolbar />);
+
+    const increase = screen.getByTitle("Increase Indent (Tab)");
+    const decrease = screen.getByTitle("Decrease Indent (Shift+Tab)");
+    expect(increase.previousElementSibling).toBe(screen.getByTitle("Task List (⇧⌘9)"));
+    expect(decrease.previousElementSibling).toBe(increase);
+  });
+
+  it("indents the selected items from the toolbar button", async () => {
+    const user = userEvent.setup();
+    const markdown = "- one\n- two\n";
+    const tab = activeTab(markdown, selectText(markdown, "two"));
+    render(<Toolbar />);
+
+    await user.click(screen.getByTitle("Increase Indent (Tab)"));
+
+    // Same shape the Tab key produces (commands.test.ts pins the markdown):
+    // one outer item, with the sunk item nested inside it.
+    const list = tab.view!.state.doc.firstChild!;
+    expect(list.type.name).toBe("bullet_list");
+    expect(list.childCount).toBe(1);
+    expect(list.firstChild!.lastChild!.type.name).toBe("bullet_list");
+  });
+
+  it("lifts a nested item from the toolbar button", async () => {
+    const user = userEvent.setup();
+    const markdown = "- one\n  - a\n  - b\n";
+    const tab = activeTab(markdown, selectText(markdown, "b"));
+    render(<Toolbar />);
+
+    await user.click(screen.getByTitle("Decrease Indent (Shift+Tab)"));
+
+    expect(tab.view!.state.doc.firstChild!.childCount).toBe(2);
+    expect(tab.view!.state.doc.firstChild!.child(1).textContent).toBe("b");
+  });
+
   it("names each action's shortcut in its tooltip", () => {
     activeTab("plain\n");
     render(<Toolbar />);
@@ -108,6 +157,8 @@ describe("Toolbar", () => {
     render(<Toolbar />);
     expect(screen.getByTitle("Bold (⌘B)")).toBeDisabled();
     expect(screen.getByTitle("Bullet List (⇧⌘8)")).toBeDisabled();
+    expect(screen.getByTitle("Increase Indent (Tab)")).toBeDisabled();
+    expect(screen.getByTitle("Decrease Indent (Shift+Tab)")).toBeDisabled();
   });
 
   it("renders an svg for every icon it uses", () => {

@@ -2,11 +2,12 @@ import { keymap } from "prosemirror-keymap";
 import { baseKeymap, chainCommands, toggleMark } from "prosemirror-commands";
 import { history, undo, redo } from "prosemirror-history";
 import { inputRules, wrappingInputRule, textblockTypeInputRule, InputRule } from "prosemirror-inputrules";
-import { splitListItem, liftListItem, sinkListItem } from "prosemirror-schema-list";
+import { splitListItem } from "prosemirror-schema-list";
 import type { NodeType, MarkType } from "prosemirror-model";
 import { tableEditing, columnResizing } from "prosemirror-tables";
 import type { Plugin } from "prosemirror-state";
 import { schema } from "./schema";
+import { decreaseIndent, increaseIndent } from "./commands";
 import { findReplacePlugin } from "./find-replace-plugin";
 
 function markInputRule(regexp: RegExp, markType: MarkType): InputRule {
@@ -160,8 +161,15 @@ export function buildKeymap(): Plugin {
     // cursor position within the item's text — binding it there would lift
     // the whole item on every backspace anywhere in a list, not just at
     // the start. Tab/Shift-Tab are safe since they aren't used for typing.
-    Tab: chainCommands(sinkListItem(schema.nodes.task_item), sinkListItem(schema.nodes.list_item)),
-    "Shift-Tab": chainCommands(liftListItem(schema.nodes.task_item), liftListItem(schema.nodes.list_item)),
+    //
+    // Spec 014: the indent pair, shared with the toolbar buttons and the
+    // Format menu (commands.ts). Outside a list both commands return false,
+    // so the key falls through to baseKeymap/the webview as before — Tab
+    // still moves focus, and table cell navigation still owns Tab when no
+    // list item is selected (this keymap is registered before
+    // tableEditing(), which is deliberate; see spec 014's out-of-scope note).
+    Tab: increaseIndent,
+    "Shift-Tab": decreaseIndent,
   });
 }
 
