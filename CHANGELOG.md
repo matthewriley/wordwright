@@ -5,6 +5,21 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.1]
+
+### Changed
+
+- Updated `@types/react` to 19.3.4, `jsdom` to 31.3.0,
+  `prosemirror-markdown` to 1.14.3, and `@testing-library/user-event` to
+  14.6.15.
+
+### Fixed
+
+- Switching tabs no longer resets the scroll position: every tab keeps its
+  own place in the document, in both the editor and source view.
+- Switching between the editor and source view keeps your scroll position
+  and selection instead of jumping back to the start of the document.
+
 ## [1.0.4]
 
 ### Added
@@ -128,6 +143,7 @@ Initial release. Ships CycloneDX SBOMs (`*.cdx.json`) as release assets
 alongside the installers, covering the bundled npm dependencies and the
 per-platform Rust dependencies.
 
+[1.2.1]: https://github.com/matthewriley/wordwright/releases/tag/v1.2.1
 [1.0.4]: https://github.com/matthewriley/wordwright/releases/tag/v1.0.4
 [1.0.3]: https://github.com/matthewriley/wordwright/releases/tag/v1.0.3
 [1.0.2]: https://github.com/matthewriley/wordwright/releases/tag/v1.0.2

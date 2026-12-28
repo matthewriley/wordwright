@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { undo } from "prosemirror-history";
 import { TextSelection } from "prosemirror-state";
+import type { Node as PMNode } from "prosemirror-model";
 import { focusActiveEditor, tabManager, TabManager } from "./store";
 import { markdownSerializer } from "./markdown-serializer";
 import { createEditorView, parseMarkdown, MARKDOWN_SAMPLES } from "../test/fixtures";
@@ -12,6 +13,18 @@ import { createEditorView, parseMarkdown, MARKDOWN_SAMPLES } from "../test/fixtu
 
 function newManager() {
   return new TabManager();
+}
+
+function textSelectionFor(doc: PMNode, needle: string): { from: number; to: number } {
+  const found: Array<{ from: number; to: number }> = [];
+  doc.descendants((node, pos) => {
+    if (node.isText && node.text) {
+      const index = node.text.indexOf(needle);
+      if (index !== -1) found.push({ from: pos + index, to: pos + index + needle.length });
+    }
+  });
+  if (found.length === 0) throw new Error(`text "${needle}" not found`);
+  return found[0];
 }
 
 function tabWithView(manager: TabManager, markdown: string) {
@@ -106,6 +119,38 @@ describe("TabManager tabs", () => {
   });
 });
 
+describe("Tab scroll position", () => {
+  it("captures the outgoing tab's scroll offset on switch", () => {
+    const manager = newManager();
+    const first = manager.createTab(parseMarkdown(""), null);
+    const second = manager.createTab(parseMarkdown(""), null);
+    const scroll = document.createElement("div");
+    manager.scrollContainer = scroll;
+
+    scroll.scrollTop = 480;
+    manager.switchTab(first.id);
+    expect(second.scrollTop).toBe(480);
+    expect(first.scrollTop).toBe(0);
+
+    scroll.scrollTop = 1600;
+    manager.switchTab(second.id);
+    expect(first.scrollTop).toBe(1600);
+    expect(second.scrollTop).toBe(480);
+  });
+
+  it("captures the outgoing tab's offset when opening a new tab", () => {
+    const manager = newManager();
+    const first = manager.createTab(parseMarkdown(""), null);
+    const scroll = document.createElement("div");
+    manager.scrollContainer = scroll;
+
+    scroll.scrollTop = 720;
+    const second = manager.createTab(parseMarkdown(""), null);
+    expect(first.scrollTop).toBe(720);
+    expect(second.scrollTop).toBe(0);
+  });
+});
+
 describe("Document dirty tracking", () => {
   it("is clean on open, dirty after an edit, clean again after undoing past the save point", () => {
     const manager = newManager();
@@ -183,6 +228,61 @@ describe("Document source mode", () => {
 
     expect(mounted.view.state.doc.textContent).toContain("Replaced");
     expect(tab.isDirty()).toBe(true);
+  });
+
+  it("captures scroll position when toggling source mode", () => {
+    const manager = newManager();
+    const { tab } = tabWithView(manager, "# Title\n");
+    const scroll = document.createElement("div");
+    manager.scrollContainer = scroll;
+
+    scroll.scrollTop = 940;
+    tab.toggleSourceMode();
+    expect(tab.scrollTop).toBe(940);
+
+    scroll.scrollTop = 360;
+    tab.toggleSourceMode();
+    expect(tab.scrollTop).toBe(360);
+  });
+
+  it("maps a rich-view selection into source mode and back", () => {
+    const manager = newManager();
+    const markdown = "Some **bold** text\n";
+    const { tab, mounted } = tabWithView(manager, markdown);
+    const bold = textSelectionFor(mounted.view.state.doc, "bold");
+    mounted.view.dispatch(
+      mounted.view.state.tr.setSelection(TextSelection.create(mounted.view.state.doc, bold.from, bold.to)),
+    );
+
+    tab.toggleSourceMode();
+    const draft = tab.getSourceDraft();
+    expect(tab.getSourceSelection()).toEqual({
+      start: draft.indexOf("bold"),
+      end: draft.indexOf("bold") + 4,
+    });
+
+    // A different selection made in source mode maps back into the doc.
+    tab.setSourceSelection(draft.indexOf("text"), draft.indexOf("text") + 4);
+    tab.toggleSourceMode();
+    const expected = textSelectionFor(mounted.view.state.doc, "text");
+    expect([mounted.view.state.selection.from, mounted.view.state.selection.to]).toEqual([
+      expected.from,
+      expected.to,
+    ]);
+  });
+
+  it("preserves a source-mode caret when toggling back to rich view", () => {
+    const manager = newManager();
+    const { tab, mounted } = tabWithView(manager, "# Title\n\nFirst paragraph.\n");
+    tab.toggleSourceMode();
+    const draft = tab.getSourceDraft();
+    const caret = draft.indexOf("paragraph") + 3;
+    tab.setSourceSelection(caret, caret);
+
+    tab.toggleSourceMode();
+    const expected = textSelectionFor(mounted.view.state.doc, "paragraph");
+    expect(mounted.view.state.selection.empty).toBe(true);
+    expect(mounted.view.state.selection.from).toBe(expected.from + 3);
   });
 
   it("keeps a draft across a tab switch and back", () => {

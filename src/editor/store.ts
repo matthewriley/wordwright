@@ -5,6 +5,11 @@ import type { Node as PMNode } from "prosemirror-model";
 import { schema } from "./schema";
 import { markdownParser } from "./markdown-parser";
 import { markdownSerializer } from "./markdown-serializer";
+import {
+  proseMirrorSelectionToSource,
+  sourceSelectionToProseMirror,
+  type SourceSelection,
+} from "./selection-mapping";
 
 // Spec 015. "changed" is an external edit against unsaved work, "removed" is
 // a file that disappeared, "error" is a read/parse failure — the three ways a
@@ -25,12 +30,22 @@ export class Document {
   view: EditorView | null = null;
   filePath: string | null;
   sourceMode = false;
+  // Offset of the shared .app-scroll container the last time this tab was
+  // active. All tabs render into one scroll element, so its offset belongs
+  // to the tab rather than the window; App.tsx restores it on tab switches
+  // and TabManager captures the outgoing tab's offset before switching.
+  scrollTop = 0;
   untitledName: string | null;
   conflict: ConflictKind = "none";
   conflictMessage = "";
   private savedDoc: PMNode | null = null;
   private sourceDraft = "";
   private sourceDraftBaseline = "";
+  // Selection in the source textarea, kept as markdown character offsets so
+  // it survives the textarea being unmounted in rich mode. Entering source
+  // mode seeds it from the ProseMirror selection; leaving maps it back onto
+  // the parsed document.
+  private sourceSelection: SourceSelection | null = null;
 
   constructor(
     private readonly manager: TabManager,
@@ -140,12 +155,18 @@ export class Document {
   // export, which resets its page-global source flag on every switch).
   toggleSourceMode(): void {
     if (!this.view) return;
+    // Capture the shared .app-scroll offset before the DOM swaps between
+    // the ProseMirror mount and the source textarea; App.tsx restores it
+    // for the new layout once React has committed.
+    this.manager.captureActiveScroll();
     if (this.sourceMode) {
       this.commitDraftToDoc();
       this.sourceMode = false;
     } else {
       this.sourceDraft = markdownSerializer.serialize(this.view.state.doc);
       this.sourceDraftBaseline = this.sourceDraft;
+      const { from, to } = this.view.state.selection;
+      this.sourceSelection = proseMirrorSelectionToSource(this.view.state.doc, this.sourceDraft, { from, to });
       this.sourceMode = true;
     }
     this.notifySource();
@@ -160,6 +181,20 @@ export class Document {
     return this.sourceDraft;
   }
 
+  getSourceSelection(): SourceSelection | null {
+    return this.sourceSelection;
+  }
+
+  setSourceSelection(start: number, end: number): void {
+    const length = this.sourceDraft.length;
+    const clampedStart = Math.max(0, Math.min(start, length));
+    const clampedEnd = Math.max(0, Math.min(end, length));
+    this.sourceSelection = {
+      start: Math.min(clampedStart, clampedEnd),
+      end: Math.max(clampedStart, clampedEnd),
+    };
+  }
+
   // Called before any operation that reads view.state.doc from outside the
   // component tree (save, closing this tab) so an in-progress source-mode
   // edit is never silently left out.
@@ -172,7 +207,18 @@ export class Document {
     if (!this.view) return;
     const doc = markdownParser.parse(this.sourceDraft) ?? schema.topNodeType.createAndFill()!;
     const { state } = this.view;
-    this.view.dispatch(state.tr.replaceWith(0, state.doc.content.size, doc.content));
+    const tr = state.tr.replaceWith(0, state.doc.content.size, doc.content);
+
+    if (this.sourceSelection) {
+      const mapped = sourceSelectionToProseMirror(tr.doc, this.sourceDraft, this.sourceSelection);
+      try {
+        tr.setSelection(TextSelection.create(tr.doc, mapped.from, mapped.to));
+      } catch {
+        tr.setSelection(Selection.near(tr.doc.resolve(Math.min(mapped.from, tr.doc.content.size))));
+      }
+    }
+
+    this.view.dispatch(tr);
     this.sourceDraftBaseline = this.sourceDraft;
   }
 
@@ -207,6 +253,12 @@ export class Document {
 export class TabManager {
   documents: Document[] = [];
   activeId: string | null = null;
+  // The shared .app-scroll element, registered by App.tsx. Capturing its
+  // scrollTop here (before activeId changes) is what makes per-tab scroll
+  // restoration possible: reusing the single container directly means a
+  // switch from a long document scrolled to the bottom to a shorter one
+  // clamps the offset, so switching back loses the long document's place.
+  scrollContainer: HTMLElement | null = null;
   private nextUntitledIndex = 1;
   private tabsListeners = new Set<() => void>();
   private stateListeners = new Set<() => void>();
@@ -221,7 +273,13 @@ export class TabManager {
     return this.documents.find((doc) => doc.id === id);
   }
 
+  captureActiveScroll(): void {
+    const active = this.activeDocument();
+    if (active && this.scrollContainer) active.scrollTop = this.scrollContainer.scrollTop;
+  }
+
   createTab(doc: PMNode, filePath: string | null): Document {
+    this.captureActiveScroll();
     const untitledName = filePath ? null : `untitled-${this.nextUntitledIndex++}.md`;
     const tab = new Document(this, crypto.randomUUID(), doc, filePath, untitledName);
     this.documents.push(tab);
@@ -232,6 +290,7 @@ export class TabManager {
 
   switchTab(id: string): void {
     if (id === this.activeId || !this.getDocument(id)) return;
+    this.captureActiveScroll();
     this.activeId = id;
     this.notifyAll();
   }

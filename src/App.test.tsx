@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, waitFor } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/menu", async () => (await import("./test/tauri-mocks")).menuApi);
@@ -16,6 +16,7 @@ vi.mock("@tauri-apps/plugin-process", async () => (await import("./test/tauri-mo
 import { core, fs, updater, resetTauriMocks } from "./test/tauri-mocks";
 import App from "./App";
 import { tabManager } from "./editor/store";
+import { parseMarkdown } from "./test/fixtures";
 import { dismissUpdateDialog } from "./updater";
 
 beforeEach(() => {
@@ -44,6 +45,47 @@ describe("App", () => {
     expect(tabManager.documents[0].filePath).toBe("/tmp/launched.md");
     expect(core.invoke).toHaveBeenCalledTimes(1);
     expect(core.invoke).toHaveBeenCalledWith("take_pending_files");
+  });
+
+  it("restores each tab's scroll position after switching", async () => {
+    const { container } = render(<App />);
+    await waitFor(() => expect(tabManager.documents).toHaveLength(1));
+    const first = tabManager.documents[0];
+    let second!: ReturnType<typeof tabManager.createTab>;
+    act(() => {
+      second = tabManager.createTab(parseMarkdown("# Second\n"), null);
+    });
+    const scroller = container.querySelector<HTMLElement>(".app-scroll")!;
+
+    // One tab scrolled halfway, the other to the bottom.
+    act(() => tabManager.switchTab(first.id));
+    scroller.scrollTop = 500;
+    act(() => tabManager.switchTab(second.id));
+    scroller.scrollTop = 2000;
+
+    act(() => tabManager.switchTab(first.id));
+    expect(scroller.scrollTop).toBe(500);
+    expect(second.scrollTop).toBe(2000);
+
+    act(() => tabManager.switchTab(second.id));
+    expect(scroller.scrollTop).toBe(2000);
+    expect(first.scrollTop).toBe(500);
+  });
+
+  it("restores scroll position when toggling between source and rich views", async () => {
+    const { container } = render(<App />);
+    await waitFor(() => expect(tabManager.documents).toHaveLength(1));
+    await waitFor(() => expect(tabManager.documents[0].view).not.toBeNull());
+    const tab = tabManager.documents[0];
+    const scroller = container.querySelector<HTMLElement>(".app-scroll")!;
+
+    scroller.scrollTop = 2000;
+    act(() => tab.toggleSourceMode());
+    expect(scroller.scrollTop).toBe(2000);
+
+    scroller.scrollTop = 700;
+    act(() => tab.toggleSourceMode());
+    expect(scroller.scrollTop).toBe(700);
   });
 
   it("does not start a second update check on re-render", async () => {

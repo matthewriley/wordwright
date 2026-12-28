@@ -44,4 +44,27 @@ describe("SourceView", () => {
     expect(tab.getSourceDraft()).toBe("# Rewritten\n");
     expect(tab.isDirty()).toBe(true);
   });
+
+  it("restores the document's source selection when it mounts", () => {
+    const tab = setupTab("# Title\n\nSecond paragraph\n");
+    act(() => tab.toggleSourceMode());
+    tab.setSourceSelection(9, 15);
+    const { container } = render(<SourceView />);
+
+    const textarea = container.querySelector("textarea")!;
+    expect(textarea.selectionStart).toBe(9);
+    expect(textarea.selectionEnd).toBe(15);
+  });
+
+  it("remembers textarea selection changes in the document", () => {
+    const tab = setupTab("# Title\n\nSecond paragraph\n");
+    act(() => tab.toggleSourceMode());
+    const { container } = render(<SourceView />);
+    const textarea = container.querySelector("textarea")!;
+
+    textarea.setSelectionRange(2, 7);
+    fireEvent.select(textarea);
+
+    expect(tab.getSourceSelection()).toEqual({ start: 2, end: 7 });
+  });
 });

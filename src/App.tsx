@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Editor } from "./editor/Editor";
 import { SourceView } from "./editor/SourceView";
@@ -13,7 +13,7 @@ import { PreferencesModal } from "./editor/PreferencesModal";
 import { UpdateDialog } from "./editor/UpdateDialog";
 import { checkForUpdates } from "./updater";
 import { schema } from "./editor/schema";
-import { tabManager, useActiveTabId, useDocumentMeta, useTabs } from "./editor/store";
+import { tabManager, useActiveTabId, useDocumentMeta, useSourceMode, useTabs } from "./editor/store";
 import { basename, saveFile } from "./file-operations";
 import { installKeyboardShortcuts } from "./keyboard-shortcuts";
 import { checkLaunchFiles, installOsFileOpenListener } from "./os-file-open";
@@ -24,6 +24,27 @@ function App() {
   const { filePath, isDirty } = useDocumentMeta();
   useTabs(); // subscribes App.tsx to tab add/remove/switch so the <Editor> list below re-renders
   const activeTabId = useActiveTabId();
+  const sourceMode = useSourceMode();
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  // All tabs share one .app-scroll element, so its offset is per-tab state:
+  // TabManager captures the outgoing tab's offset when activeId changes or
+  // the view mode toggles (the rendered and source layouts have different
+  // heights), and this restores the tab's offset after React has shown its
+  // content and before paint. Restoring in a layout effect matters — a
+  // passive effect would let the browser paint the clamped offset first.
+  useEffect(() => {
+    tabManager.scrollContainer = scrollRef.current;
+    return () => {
+      tabManager.scrollContainer = null;
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTop = tabManager.activeDocument()?.scrollTop ?? 0;
+  }, [activeTabId, sourceMode]);
 
   useEffect(() => {
     void buildAppMenu();
@@ -100,7 +121,7 @@ function App() {
       <Toolbar />
       <TabStrip />
       <ConflictBanner />
-      <div className="app-scroll">
+      <div className="app-scroll" ref={scrollRef}>
         <div className="app-page">
           {tabManager.documents.map((tab) => (
             <Editor
